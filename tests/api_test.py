@@ -1089,3 +1089,32 @@ class TestSignAllowSymlinkDeprecation:
         assert not [
             w for w in caught if issubclass(w.category, DeprecationWarning)
         ]
+
+
+class TestGuessedHashingConfig:
+    """Verification without a hashing config guesses it from the signature."""
+
+    def test_verify_blake2_without_hashing_config(self, tmp_path):
+        """A BLAKE2 signature records "blake2b", which must be accepted."""
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(
+            hashing.Config().use_file_serialization(hashing_algorithm="blake2")
+        ).sign(model, signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+        verifier.verify(model, signature)
+
+        (model / "weights.bin").write_bytes(b"tampered weights")
+        with pytest.raises(ValueError, match="Hash mismatch"):
+            verifier.verify(model, signature)
