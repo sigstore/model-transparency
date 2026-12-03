@@ -19,6 +19,9 @@ All versions prior to 1.0.0 are untracked.
 ### Changed
 - Standardized CLI flags to use hyphens (e.g., `--trust-config` instead of `--trust_config`). Underscore variants are still accepted for backwards compatibility via token normalization.
 
+### Deprecated
+- Deprecated `--allow-symlinks` on `sign` subcommands and signing with `allow_symlinks=True` through the Python API. A deprecation warning is produced and support for the signing with symlinks will be removed in the next release. ([#666](https://github.com/sigstore/model-transparency/issues/666))
+
 ### Fixed
 - Added `certifi` as a direct dependency. `model_signing` imports `certifi` for the default system certificate chain but relied on `sigstore` to install it transitively (via its `requests` dependency), and `sigstore` 4.6.0 no longer depends on `requests`, so a fresh install failed with `ModuleNotFoundError: No module named 'certifi'`.
 - Added `pyOpenSSL` as a direct dependency. `model_signing` imports `OpenSSL` for certificate chain verification but relied on `sigstore` to install it, and `sigstore` 4.5.1 no longer does, so a fresh install failed with `ModuleNotFoundError: No module named 'OpenSSL'`. ([#685](https://github.com/sigstore/model-transparency/issues/685))
