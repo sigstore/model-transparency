@@ -398,7 +398,8 @@ class _ShardSerialization(SerializationType):
 
     @override
     def new_item(self, name: str, digest: hashing.Digest) -> ManifestItem:
-        parts = name.split(":")
+        # Split from the right: the file path itself may contain ":".
+        parts = name.rsplit(":", 2)
         if len(parts) != 3:
             raise ValueError(
                 "Invalid resource name: expected 3 components separated by "
