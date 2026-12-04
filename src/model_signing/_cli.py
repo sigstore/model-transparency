@@ -168,15 +168,22 @@ _allow_symlinks_option = click.option(
 _sign_allow_symlinks_option = click.option(
     "--allow-symlinks",
     is_flag=True,
-    help=("[DEPRECATED] Allow following symlinks when signing files. This option will be removed in the next release."),
+    help=(
+        "[DEPRECATED] Allow following symlinks when signing files. This"
+        " option will be removed in a future release."
+    ),
 )
 
+
 def _warn_deprecated_sign_allow_symlinks(allow_symlinks: bool) -> None:
+    """Warns when the deprecated --allow-symlinks flag is used to sign."""
     if allow_symlinks:
         click.echo(
-            "Warning: --allow-symlinks is deprecated for signing and will be remoevd in the next release.",
+            "Warning: --allow-symlinks is deprecated for signing and will be"
+            " removed in a future release.",
             err=True,
         )
+
 
 # Decorator for the commonly used option to set a TSA URL for PKI signing
 _tsa_url_option = click.option(

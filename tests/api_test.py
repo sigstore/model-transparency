@@ -25,10 +25,10 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 import urllib.request
+import warnings
 
 import pytest
 import rfc3161_client
-import warnings
 
 from model_signing import hashing
 from model_signing import manifest
@@ -835,7 +835,10 @@ class TestIgnoreUnsignedFilesTraversal:
                 public_key=public_key
             ).set_ignore_unsigned_files(True).verify(model, signature)
 
+
 class TestSignAllowSymlinkDeprecation:
+    """Tests deprecating allow_symlinks on signing (issue #666)."""
+
     def test_sign_with_allow_symlinks_emits_deprecation_warning(self, tmp_path):
         blobs = tmp_path / "blobs"
         blobs.mkdir()
