@@ -171,7 +171,9 @@ class Config:
 
     def _build_stream_hasher(
         self,
-        hashing_algorithm: Literal["sha256", "blake2", "blake3"] = "sha256",
+        hashing_algorithm: Literal[
+            "sha256", "blake2", "blake2b", "blake3"
+        ] = "sha256",
     ) -> hashing.StreamingHashEngine:
         """Builds a streaming hasher from a constant string.
 
