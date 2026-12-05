@@ -833,3 +833,189 @@ class TestIgnoreUnsignedFilesTraversal:
             verifying.Config().use_elliptic_key_verifier(
                 public_key=public_key
             ).set_ignore_unsigned_files(True).verify(model, signature)
+
+    def test_verify_rejects_shard_path_outside_model(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        secret = tmp_path / "secret.txt"
+        secret.write_bytes(b"outside the model root")
+
+        items = [
+            manifest.ShardedFileManifestItem(
+                path=Path("../secret.txt"),
+                start=0,
+                end=secret.stat().st_size,
+                digest=self._sha256(secret),
+            )
+        ]
+        serialization = manifest._ShardSerialization("sha256", shard_size=1024)
+        mani = manifest.Manifest("model", items, serialization)
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+        self._sign_manifest(mani, private_key, signature)
+
+        with pytest.raises(ValueError, match="outside the model directory"):
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).set_hashing_config(
+                hashing.Config().use_shard_serialization(shard_size=1024)
+            ).set_ignore_unsigned_files(True).verify(model, signature)
+
+
+class TestIgnoreUnsignedFiles:
+    """ignore_unsigned_files must follow real files, including shards."""
+
+    def _keys(self) -> tuple[Path, Path]:
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        return private_key, public_key
+
+    def test_ignore_unsigned_files_with_shard_serialization(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        # 100 bytes and a 40-byte shard size: three shards of one file.
+        (model / "weights").write_bytes(b"x" * 100)
+        (model / "cfg.json").write_text("{}")
+
+        private_key, public_key = self._keys()
+        signature = tmp_path / "shard.sig"
+
+        def shard_config():
+            return hashing.Config().use_shard_serialization(shard_size=40)
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(shard_config()).sign(model, signature)
+
+        (model / "unsigned.txt").write_text("not signed")
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(shard_config()).set_ignore_unsigned_files(
+            True
+        ).verify(model, signature)
+
+        (model / "weights").write_bytes(b"y" * 100)
+        with pytest.raises(ValueError, match="Signature mismatch"):
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).set_hashing_config(shard_config()).set_ignore_unsigned_files(
+                True
+            ).verify(model, signature)
+
+    def test_ignore_unsigned_files_with_file_serialization(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_bytes(b"x" * 100)
+        (model / "cfg.json").write_text("{}")
+
+        private_key, public_key = self._keys()
+        signature = tmp_path / "file.sig"
+
+        def file_config():
+            return hashing.Config().use_file_serialization()
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(file_config()).sign(model, signature)
+
+        (model / "unsigned.txt").write_text("not signed")
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(file_config()).set_ignore_unsigned_files(
+            True
+        ).verify(model, signature)
+
+    def test_ignore_unsigned_files_str_model_path(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_bytes(b"x" * 100)
+        (model / "cfg.json").write_text("{}")
+
+        private_key, public_key = self._keys()
+        signature = tmp_path / "file.sig"
+
+        signing.Config().use_elliptic_key_signer(private_key=private_key).sign(
+            model, signature
+        )
+
+        (model / "unsigned.txt").write_text("not signed")
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_ignore_unsigned_files(True).verify(str(model), signature)
+
+
+class TestSignedFilesToHash:
+    def test_shard_identifiers_map_to_unique_file_paths(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        digest = _hashing.Digest("sha256", b"\x00" * 32)
+        items = [
+            manifest.ShardedFileManifestItem(
+                path=Path("weights"), start=0, end=40, digest=digest
+            ),
+            manifest.ShardedFileManifestItem(
+                path=Path("weights"), start=40, end=80, digest=digest
+            ),
+            manifest.ShardedFileManifestItem(
+                path=Path("dir/cfg.json"), start=0, end=2, digest=digest
+            ),
+            manifest.ShardedFileManifestItem(
+                path=Path("ckpt:step.bin"), start=0, end=4, digest=digest
+            ),
+        ]
+        mani = manifest.Manifest(
+            "model", items, manifest._ShardSerialization("sha256", 40)
+        )
+
+        assert verifying._signed_files_to_hash(model, mani) == [
+            model / "ckpt:step.bin",
+            model / "dir/cfg.json",
+            model / "weights",
+        ]
+
+    def test_file_identifiers_stay_file_paths(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        digest = _hashing.Digest("sha256", b"\x00" * 32)
+        items = [
+            manifest.FileManifestItem(path=Path("weights"), digest=digest),
+            manifest.FileManifestItem(path=Path("cfg.json"), digest=digest),
+            # A colon-delimited name is still one file, not a shard.
+            manifest.FileManifestItem(path=Path("weights:0:40"), digest=digest),
+        ]
+        mani = manifest.Manifest(
+            "model", items, manifest._FileSerialization("sha256")
+        )
+
+        assert verifying._signed_files_to_hash(model, mani) == [
+            model / "cfg.json",
+            model / "weights",
+            model / "weights:0:40",
+        ]
+
+    def test_invalid_shard_identifier_rejected(self):
+        with pytest.raises(ValueError, match="Invalid shard identifier"):
+            verifying._relative_path_from_identifier(
+                "not-a-shard", serialization_method="shards"
+            )
+        with pytest.raises(ValueError, match="Invalid shard identifier"):
+            verifying._relative_path_from_identifier(
+                "file:start:end", serialization_method="shards"
+            )
+
+    def test_dotdot_filename_is_rejected(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        digest = _hashing.Digest("sha256", b"\x00" * 32)
+        items = [manifest.FileManifestItem(path=Path(".."), digest=digest)]
+        mani = manifest.Manifest(
+            "model", items, manifest._FileSerialization("sha256")
+        )
+
+        with pytest.raises(ValueError, match="outside the model directory"):
+            verifying._signed_files_to_hash(model, mani)
