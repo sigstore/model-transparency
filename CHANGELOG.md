@@ -20,6 +20,7 @@ All versions prior to 1.0.0 are untracked.
 - Standardized CLI flags to use hyphens (e.g., `--trust-config` instead of `--trust_config`). Underscore variants are still accepted for backwards compatibility via token normalization.
 
 ### Fixed
+- Fixed verification without an explicit hashing configuration failing for models signed with BLAKE2. The signature records the hash type as `blake2b`, which the guessed configuration rejected as an unsupported hashing method.
 - Added `certifi` as a direct dependency. `model_signing` imports `certifi` for the default system certificate chain but relied on `sigstore` to install it transitively (via its `requests` dependency), and `sigstore` 4.6.0 no longer depends on `requests`, so a fresh install failed with `ModuleNotFoundError: No module named 'certifi'`.
 - Added `pyOpenSSL` as a direct dependency. `model_signing` imports `OpenSSL` for certificate chain verification but relied on `sigstore` to install it, and `sigstore` 4.5.1 no longer does, so a fresh install failed with `ModuleNotFoundError: No module named 'OpenSSL'`. ([#685](https://github.com/sigstore/model-transparency/issues/685))
 - Fixed serialization treating a broken symlink as a symlink cycle when `allow_symlinks` was enabled, silently leaving it out of the manifest. A dangling symlink added to a signed model passed verification unreported, while an added regular file was flagged as an extra file. Broken symlinks are now rejected with an error unless they are in the ignored paths.
