@@ -290,7 +290,9 @@ class Config:
               setting max_workers to 1 may improve performance.
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
-              serialization would raise an error.
+              serialization would raise an error. `hash` applies this value,
+              replacing any earlier `set_allow_symlinks` setting. A later
+              `set_allow_symlinks` call replaces it again.
             ignore_paths: Paths of files to ignore during serialization.
 
         Returns:
@@ -304,6 +306,8 @@ class Config:
             allow_symlinks=allow_symlinks,
             ignore_paths=ignore_paths,
         )
+        # hash() reapplies this flag and would otherwise keep the default.
+        self._allow_symlinks = allow_symlinks
         return self
 
     def use_shard_serialization(
@@ -338,7 +342,9 @@ class Config:
               value for the current machine.
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
-              serialization would raise an error.
+              serialization would raise an error. `hash` applies this value,
+              replacing any earlier `set_allow_symlinks` setting. A later
+              `set_allow_symlinks` call replaces it again.
             ignore_paths: Paths of files to ignore.
 
         Returns:
@@ -361,6 +367,8 @@ class Config:
             allow_symlinks=allow_symlinks,
             ignore_paths=ignore_paths,
         )
+        # hash() reapplies this flag and would otherwise keep the default.
+        self._allow_symlinks = allow_symlinks
         return self
 
     def set_ignored_paths(
@@ -412,6 +420,10 @@ class Config:
         self._ignored_paths = newset
 
     def set_allow_symlinks(self, allow_symlinks: bool) -> Self:
-        """Set whether following symlinks is allowed."""
+        """Set whether following symlinks is allowed.
+
+        Replaces the value given to `use_file_serialization` or
+        `use_shard_serialization`. `hash` applies whichever was set last.
+        """
         self._allow_symlinks = allow_symlinks
         return self
