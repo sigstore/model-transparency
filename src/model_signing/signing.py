@@ -45,6 +45,7 @@ The API defined here is stable and backwards compatible.
 from collections.abc import Iterable
 import pathlib
 from typing import Self
+import warnings
 
 from model_signing import hashing
 from model_signing._signing import sign_certificate as certificate
@@ -148,6 +149,13 @@ class Config:
         if self._signer is None:
             self.use_sigstore_signer()
         manifest = self._hashing_config.hash(model_path)
+        if manifest.serialization_type.get("allow_symlinks"):
+            warnings.warn(
+                "Signing with allow_symlinks=True is deprecated and will be"
+                " removed in a future release.",
+                DeprecationWarning,
+                stacklevel=3,
+            )
         payload = signing.Payload(manifest)
         return self._signer.sign(payload)
 
