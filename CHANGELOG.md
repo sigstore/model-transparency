@@ -47,6 +47,7 @@ All versions prior to 1.0.0 are untracked.
 - Fixed `hashing.Config.hash()` ignoring `allow_symlinks` passed to `use_file_serialization()` and `use_shard_serialization()`. ([#688](https://github.com/sigstore/model-transparency/issues/688))
 - Fixed verification with the key or certificate verifier reporting an empty error message when the signature does not match the signed content. It now raises a `ValueError` saying that the signature verification failed. ([#718](https://github.com/sigstore/model-transparency/issues/718))
 - Fixed signatures created on Windows recording `ignore_paths` with backslashes (for example `sub\ignored`), so a model with an ignored file in a subdirectory failed verification on Linux and macOS with an extra file. Ignore paths are now recorded with forward slashes, like resource names. Ignore paths outside the model directory are also no longer recorded on Windows. ([#708](https://github.com/sigstore/model-transparency/issues/708))
+- Fixed `verify` subcommands failing with a hash mismatch for models signed with BLAKE2, BLAKE3 or shard serialization. Verification now hashes the model with the method, hash type and shard size recorded in the signature when the given hashing configuration differs, keeping its ignored paths. ([#714](https://github.com/sigstore/model-transparency/issues/714))
 
 ### Removed
 - Removed Python 3.9 support due to it reaching EOL 2025-10-31 (https://devguide.python.org/versions/)
