@@ -777,6 +777,87 @@ class TestVerifierHonoursRecordedSymlinkPolicy:
             config.verify(model_path, signature)
 
 
+class TestVerifierUsesRecordedSerialization:
+    """The verifier hashes the model the way the signature records.
+
+    Every `model_signing verify` subcommand passes a hashing config with the
+    default serialization (files, SHA256) to `set_hashing_config`, so a model
+    signed with another method or hash type always failed with a hash mismatch
+    (issue #714).
+    """
+
+    def _sign(self, tmp_path: Path, hashing_config: hashing.Config) -> Path:
+        """Signs a small model and returns the signature path."""
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_text("weights")
+        (model_path / "notes").write_text("notes")
+        signature = tmp_path / "model.sig"
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key, password=None
+        ).set_hashing_config(hashing_config).sign(model_path, signature)
+        return signature
+
+    def _verifier(self) -> verifying.Config:
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        return verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+
+    def test_recorded_hash_type_wins_over_the_callers(self, tmp_path):
+        """A BLAKE3 signature verifies with the CLI's default config."""
+        signature = self._sign(
+            tmp_path,
+            hashing.Config().use_file_serialization(hashing_algorithm="blake3"),
+        )
+
+        self._verifier().set_hashing_config(hashing.Config()).verify(
+            tmp_path / "model", signature
+        )
+
+    def test_recorded_method_wins_over_the_callers(self, tmp_path):
+        """A file signature verifies with a shard serialization config."""
+        signature = self._sign(tmp_path, hashing.Config())
+
+        self._verifier().set_hashing_config(
+            hashing.Config().use_shard_serialization(shard_size=4)
+        ).verify(tmp_path / "model", signature)
+
+    def test_callers_ignored_paths_are_kept(self, tmp_path):
+        """Switching the serialization keeps the paths the caller ignores."""
+        signature = self._sign(
+            tmp_path,
+            hashing.Config().use_file_serialization(hashing_algorithm="blake3"),
+        )
+        model_path = tmp_path / "model"
+        (model_path / "unsigned").write_text("unsigned")
+
+        with pytest.raises(ValueError, match="Extra files found"):
+            self._verifier().set_hashing_config(hashing.Config()).verify(
+                model_path, signature
+            )
+
+        self._verifier().set_hashing_config(
+            hashing.Config().set_ignored_paths(paths=["unsigned"])
+        ).verify(model_path, signature)
+
+    def test_modified_model_still_fails(self, tmp_path):
+        """Using the recorded serialization still detects a changed file."""
+        signature = self._sign(
+            tmp_path,
+            hashing.Config().use_file_serialization(hashing_algorithm="blake3"),
+        )
+        model_path = tmp_path / "model"
+        (model_path / "weights").write_text("tampered")
+
+        with pytest.raises(ValueError, match="Hash mismatch for 'weights'"):
+            self._verifier().set_hashing_config(hashing.Config()).verify(
+                model_path, signature
+            )
+
+
 class TestTSASigning:
     @pytest.mark.integration
     def test_sign_with_tsa(self, base_path, populate_tmpdir):
