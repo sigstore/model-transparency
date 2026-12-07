@@ -210,7 +210,7 @@ class Pkcs11URI:
         proper formatting of their values.
         """
         v = self.path_attributes.get("slot-id")
-        if v is not None and not any(i.isdigit() for i in v):
+        if v is not None and (v == "" or not all(i.isdigit() for i in v)):
             raise ValueError(f"slot-id must be a number: {v}")
 
         v = self.path_attributes.get("library-version")
@@ -260,7 +260,7 @@ class Pkcs11URI:
                     return f.read()
             else:
                 raise ValueError(
-                    f"PIN URI scheme {up.scheme} is not supported: {{v}}"
+                    f"PIN URI scheme {up.scheme} is not supported: {v}"
                 )
 
         raise ValueError("Neither pin-source nor pin-value are available")
