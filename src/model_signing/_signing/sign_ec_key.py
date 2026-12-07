@@ -99,8 +99,12 @@ class Signer(sigstore_pb.Signer):
             password: Optional password for the private key.
             tsa_url: Optional URL of an RFC 3161 Timestamp Authority.
         """
+        # `cryptography` needs the password as bytes.
+        password_bytes = (
+            password.encode("utf-8") if isinstance(password, str) else password
+        )
         self._private_key = serialization.load_pem_private_key(
-            private_key_path.read_bytes(), password
+            private_key_path.read_bytes(), password_bytes
         )
         _check_supported_ec_key(self._private_key.public_key())
         self._tsa_url = tsa_url
