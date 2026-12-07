@@ -181,7 +181,7 @@ class Config:
         identity_token: str | None = None,
         client_id: str | None = None,
         client_secret: str | None = None,
-        trust_config: pathlib.Path | None = None,
+        trust_config: hashing.PathLike | None = None,
     ) -> Self:
         """Configures the signing to be performed with Sigstore.
 
@@ -233,7 +233,7 @@ class Config:
             force_oob=force_oob,
             client_id=client_id,
             client_secret=client_secret,
-            trust_config=trust_config,
+            trust_config=pathlib.Path(trust_config) if trust_config else None,
         )
         return self
 
@@ -330,8 +330,8 @@ class Config:
         self,
         *,
         pkcs11_uri: str,
-        signing_certificate: pathlib.Path,
-        certificate_chain: Iterable[pathlib.Path],
+        signing_certificate: hashing.PathLike,
+        certificate_chain: Iterable[hashing.PathLike],
         module_paths: Iterable[str] = frozenset(),
         tsa_url: str | None = None,
     ) -> Self:
@@ -362,8 +362,8 @@ class Config:
 
         self._signer = pkcs11.CertSigner(
             pkcs11_uri,
-            signing_certificate,
-            certificate_chain,
+            pathlib.Path(signing_certificate),
+            [pathlib.Path(c) for c in certificate_chain],
             module_paths=module_paths,
             tsa_url=tsa_url,
         )
