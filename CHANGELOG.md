@@ -47,6 +47,7 @@ All versions prior to 1.0.0 are untracked.
 - Fixed `hashing.Config.hash()` ignoring `allow_symlinks` passed to `use_file_serialization()` and `use_shard_serialization()`. ([#688](https://github.com/sigstore/model-transparency/issues/688))
 - Fixed verification with the key or certificate verifier reporting an empty error message when the signature does not match the signed content. It now raises a `ValueError` saying that the signature verification failed. ([#718](https://github.com/sigstore/model-transparency/issues/718))
 - Fixed signatures created on Windows recording `ignore_paths` with backslashes (for example `sub\ignored`), so a model with an ignored file in a subdirectory failed verification on Linux and macOS with an extra file. Ignore paths are now recorded with forward slashes, like resource names. Ignore paths outside the model directory are also no longer recorded on Windows. ([#708](https://github.com/sigstore/model-transparency/issues/708))
+- Fixed PKCS #11 signing not finding the module named by `module-name` when a module directory from `--module-paths` was relative (the directory was prepended twice) or when the directory name itself contained the module name. The lookup also no longer prints allowed module paths to stdout. ([#720](https://github.com/sigstore/model-transparency/issues/720))
 
 ### Removed
 - Removed Python 3.9 support due to it reaching EOL 2025-10-31 (https://devguide.python.org/versions/)
