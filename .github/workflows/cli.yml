@@ -38,7 +38,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Set up Hatch
-      uses: pypa/hatch@f647ed70d49adb885f53a27d1c7f5bdaeacf2c60 # install
+      uses: pypa/hatch@1c37a87f6963361f9d6829f5cf11ad717a0e1f87 # install
     - name: Run CLI tests
       run: |
         sudo apt update
