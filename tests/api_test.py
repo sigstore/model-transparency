@@ -18,6 +18,7 @@ from base64 import b64decode
 from collections.abc import Iterable
 from datetime import datetime
 from datetime import timedelta
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -332,6 +333,45 @@ class TestKeySigning:
             signature, ignore_git_paths, ["model.sig", "ignored"]
         )
         assert get_model_name(signature) == os.path.basename(model_path)
+
+    def test_mismatch_message_is_readable(self, base_path, tmp_path):
+        os.chdir(base_path)
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_text("weights")
+        (model / "config").write_text("config")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+        config = verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+
+        (model / "weights").write_text("tampered")
+        expected = hashlib.sha256(b"weights").hexdigest()
+        actual = hashlib.sha256(b"tampered").hexdigest()
+        with pytest.raises(ValueError, match="Signature mismatch") as exc_info:
+            config.verify(model, signature)
+        assert str(exc_info.value) == (
+            "Signature mismatch: Hash mismatch for 'weights': "
+            f"Expected 'sha256:{expected}', Actual 'sha256:{actual}'"
+        )
+
+        (model / "weights").write_text("weights")
+        (model / "config").unlink()
+        (model / "extra").write_text("extra")
+        with pytest.raises(ValueError, match="Signature mismatch") as exc_info:
+            config.verify(model, signature)
+        assert str(exc_info.value) == (
+            "Signature mismatch: Extra files found in model 'model': extra; "
+            "Missing files in model 'model': config"
+        )
 
     def test_reused_config_does_not_leak_ignore_paths(
         self, base_path, tmp_path
