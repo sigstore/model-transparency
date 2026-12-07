@@ -25,6 +25,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 import urllib.request
+import warnings
 
 import pytest
 import rfc3161_client
@@ -1019,3 +1020,72 @@ class TestSignedFilesToHash:
 
         with pytest.raises(ValueError, match="outside the model directory"):
             verifying._signed_files_to_hash(model, mani)
+
+
+class TestSignAllowSymlinkDeprecation:
+    """Tests deprecating allow_symlinks on signing (issue #666)."""
+
+    def test_sign_with_allow_symlinks_emits_deprecation_warning(self, tmp_path):
+        blobs = tmp_path / "blobs"
+        blobs.mkdir()
+        (blobs / "weights.bin").write_bytes(b"weights")
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").symlink_to(blobs / "weights.bin")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        signature = tmp_path / "model.sig"
+
+        with pytest.warns(DeprecationWarning, match="allow_symlinks"):
+            signing.Config().use_elliptic_key_signer(
+                private_key=private_key
+            ).set_hashing_config(
+                hashing.Config().set_allow_symlinks(True)
+            ).sign(model, signature)
+
+        assert signature.exists()
+
+    def test_sign_without_allow_symlinks_rejects_symlink(self, tmp_path):
+        blobs = tmp_path / "blobs"
+        blobs.mkdir()
+        (blobs / "weights.bin").write_bytes(b"weights")
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").symlink_to(blobs / "weights.bin")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        signature = tmp_path / "model.sig"
+
+        with pytest.raises(ValueError, match="symlink"):
+            signing.Config().use_elliptic_key_signer(
+                private_key=private_key
+            ).sign(model, signature)
+
+    def test_verify_allow_symlinks_bundle_does_not_warn(self, tmp_path):
+        blobs = tmp_path / "blobs"
+        blobs.mkdir()
+        (blobs / "weights.bin").write_bytes(b"weights")
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").symlink_to(blobs / "weights.bin")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        with pytest.warns(DeprecationWarning, match="allow_symlinks"):
+            signing.Config().use_elliptic_key_signer(
+                private_key=private_key
+            ).set_hashing_config(
+                hashing.Config().set_allow_symlinks(True)
+            ).sign(model, signature)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).verify(model, signature)
+
+        assert not [
+            w for w in caught if issubclass(w.category, DeprecationWarning)
+        ]

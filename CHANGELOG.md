@@ -19,6 +19,9 @@ All versions prior to 1.0.0 are untracked.
 ### Changed
 - Standardized CLI flags to use hyphens (e.g., `--trust-config` instead of `--trust_config`). Underscore variants are still accepted for backwards compatibility via token normalization.
 
+### Deprecated
+- Deprecated `--allow-symlinks` on `sign` subcommands and signing with `allow_symlinks=True` through the Python API. A deprecation warning is produced and support for signing with symlinks will be removed in a future release. Verification of existing bundles that recorded `allow_symlinks: true` is unchanged. ([#666](https://github.com/sigstore/model-transparency/issues/666))
+
 ### Fixed
 - Fixed verification with `ignore_unsigned_files` for shard signatures. Shard identifiers (`path:start:end`) were joined onto the model directory as filenames, so verification failed looking for a missing file and listed a file once per shard. Those identifiers are now mapped back to their file paths and de-duplicated. A `model_path` passed as a `str` is coerced to `pathlib.Path`, which avoids `TypeError` on that same path join. ([#692](https://github.com/sigstore/model-transparency/issues/692))
 - Added `certifi` as a direct dependency. `model_signing` imports `certifi` for the default system certificate chain but relied on `sigstore` to install it transitively (via its `requests` dependency), and `sigstore` 4.6.0 no longer depends on `requests`, so a fresh install failed with `ModuleNotFoundError: No module named 'certifi'`.
@@ -33,6 +36,7 @@ All versions prior to 1.0.0 are untracked.
 - Fixed a bug where installing from the sdist produced an empty wheel with zero Python modules. The hatch `packages` directive was scoped to all build targets instead of the wheel target only, causing the sdist's flattened layout to not match the expected `src/` path. ([#636](https://github.com/sigstore/model-transparency/issues/636))
 - Fixed a bug where ignored symlinks could raise `ValueError`s if allow_symlinks was unset, even though they were skipped during serialization. ([#550](https://github.com/sigstore/model-transparency/pull/550))
 - Fixed a bug where any PEM encoded key could be read during the key-based flows which resulted in a Python exception because the rest of the code only supported elliptic curve keys. ([#573](https://github.com/sigstore/model-transparency/pull/573))
+- Fixed `hashing.Config.hash()` ignoring `allow_symlinks` passed to `use_file_serialization()` and `use_shard_serialization()`. ([#688](https://github.com/sigstore/model-transparency/issues/688))
 
 ### Removed
 - Removed Python 3.9 support due to it reaching EOL 2025-10-31 (https://devguide.python.org/versions/)
