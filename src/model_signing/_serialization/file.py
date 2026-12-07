@@ -52,7 +52,9 @@ class Serializer(serialization.Serializer):
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
               serialization would raise an error.
-            ignore_paths: The paths of files to ignore.
+            ignore_paths: The paths of files to ignore, relative to the model
+              directory. They are left out of the manifest and recorded in
+              it as ignored.
         """
         self._hasher_factory = file_hasher_factory
         self._max_workers = max_workers
