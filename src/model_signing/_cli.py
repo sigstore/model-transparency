@@ -278,6 +278,7 @@ class _PKICmdGroup(click.Group):
     default="INFO",
     show_default=True,
     metavar="LEVEL",
+    envvar="MODEL_SIGNING_LOG_LEVEL",
     help="Set the logging level. This can also be set via the "
     "MODEL_SIGNING_LOG_LEVEL env var.",
 )
