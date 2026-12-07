@@ -269,6 +269,54 @@ class TestPkcs11URI:
             uri.set_allowed_module_paths(MODULE_PATHS)
             uri.get_module()
 
+    def test_get_module_relative_directory(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module_dir = tmp_path / "modules"
+        module_dir.mkdir()
+        (module_dir / "libsofthsm2.so").touch()
+        monkeypatch.chdir(tmp_path)
+
+        uri = Pkcs11URI()
+        uri.set_module_directories(["modules"])
+        uri.parse("pkcs11:?module-name=softhsm2")
+
+        module = uri.get_module()
+
+        assert module == os.path.join("modules", "libsofthsm2.so")
+        assert os.path.isfile(module)
+
+    def test_get_module_in_directory_named_like_module(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        module_dir = tmp_path / "softhsm"
+        module_dir.mkdir()
+        (module_dir / "libsofthsm.so").touch()
+
+        uri = Pkcs11URI()
+        uri.set_module_directories([str(module_dir)])
+        uri.parse("pkcs11:?module-name=softhsm")
+
+        assert uri.get_module() == str(module_dir / "libsofthsm.so")
+
+    def test_get_module_restricted_prints_nothing(
+        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        module_dir = tmp_path / "modules"
+        module_dir.mkdir()
+        (module_dir / "libsofthsm2.so").touch()
+
+        uri = Pkcs11URI()
+        uri.set_module_directories([str(module_dir)])
+        uri.set_allow_any_module(False)
+        uri.set_allowed_module_paths(
+            [str(tmp_path / "other") + os.sep, str(module_dir) + os.sep]
+        )
+        uri.parse("pkcs11:?module-name=softhsm2")
+
+        assert uri.get_module() == str(module_dir / "libsofthsm2.so")
+        assert capsys.readouterr().out == ""
+
 
 class TestPkcs11SoftHSMSigning:
     def run_softhsm_setup(self, cmd: str) -> tuple[bytes | None, int]:

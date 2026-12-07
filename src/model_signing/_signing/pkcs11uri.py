@@ -340,7 +340,6 @@ class Pkcs11URI:
         for allowed_path in allowed_paths:
             if allowed_path == path:
                 return True
-            print(allowed_path)
             if allowed_path[-1] == os.path.sep and path.find(allowed_path) == 0:
                 try:
                     path[len(allowed_path) :].index(os.path.sep)
@@ -377,9 +376,11 @@ class Pkcs11URI:
         module_name = module_name.lower()
 
         for dir in searchdirs:
-            files = glob.glob(os.path.join(dir, "*"))
-            for file in files:
-                file_lower = file.lower()
+            # glob returns paths that already start with `dir`.
+            for file in glob.glob(os.path.join(dir, "*")):
+                # Match against the file name only, so that a directory name
+                # containing the module name does not hide the module.
+                file_lower = os.path.basename(file).lower()
                 try:
                     i = file_lower.index(module_name)
                 except ValueError:
@@ -389,10 +390,11 @@ class Pkcs11URI:
                     len(file_lower) == i + len(module_name)
                     or file_lower[i + len(module_name)] == "."
                 ):
-                    f = os.path.join(dir, file)
-                    if self._is_allowed_path(f, self.allowed_module_paths):
-                        return f
-                    raise ValueError(f"module '{f}' is not allowed by policy")
+                    if self._is_allowed_path(file, self.allowed_module_paths):
+                        return file
+                    raise ValueError(
+                        f"module '{file}' is not allowed by policy"
+                    )
         dirs = ", ".join(searchdirs)
         raise ValueError(f"No module '{module_name}' could be found in {dirs}")
 
