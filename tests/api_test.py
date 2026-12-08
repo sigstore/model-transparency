@@ -1091,6 +1091,41 @@ class TestSignAllowSymlinkDeprecation:
         ]
 
 
+class TestShardSerializationRoundTrip:
+    """Shard signatures verify for the file names the platform allows."""
+
+    @pytest.mark.skipif(
+        os.name == "nt", reason="':' is not allowed in Windows file names"
+    )
+    def test_sign_and_verify_file_name_with_colon(self, tmp_path):
+        """A ":" in a file name must not break parsing the shard name."""
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "ckpt:step100.bin").write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        def hashing_config():
+            return hashing.Config().use_shard_serialization(shard_size=4)
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(hashing_config()).sign(model, signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+        verifier.set_hashing_config(hashing_config()).verify(model, signature)
+
+        (model / "ckpt:step100.bin").write_bytes(b"tampered weights")
+        with pytest.raises(ValueError, match="Hash mismatch"):
+            verifier.set_hashing_config(hashing_config()).verify(
+                model, signature
+            )
+
+
 class TestGuessedHashingConfig:
     """Verification without a hashing config guesses it from the signature."""
 
