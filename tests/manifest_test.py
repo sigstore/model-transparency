@@ -140,6 +140,27 @@ class TestShardLevelManifest:
 
         assert manifest1 == manifest2
 
+    def test_new_item_path_with_colon(self):
+        """A shard name is parsed from the right, so the path keeps its ":"."""
+        digest = hashing.Digest("test", b"abcd")
+        name = "ckpt:step100.bin:0:4"
+
+        item = self._manifest_type.new_item(name, digest)
+
+        expected = manifest.ShardedFileManifestItem(
+            path=pathlib.PurePath("ckpt:step100.bin"),
+            digest=digest,
+            start=0,
+            end=4,
+        )
+        assert item.key == expected.key
+        descriptor = next(
+            manifest.Manifest(
+                "test_model", [item], self._manifest_type
+            ).resource_descriptors()
+        )
+        assert descriptor.identifier == name
+
     def test_same_path_different_shards_gives_different_manifest(self):
         path = pathlib.PurePath("file")
         digest = hashing.Digest("test_model", b"abcd")
