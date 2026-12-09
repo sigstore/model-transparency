@@ -208,6 +208,12 @@ class Config:
             if not self._matches_serialization(
                 hashing_config, expected_manifest.serialization_type
             ):
+                # The serializer skips its own ignore_paths too (issue #710),
+                # so carry them over before replacing it.
+                hashing_config.add_ignored_paths(
+                    model_path=model_path,
+                    paths=hashing_config._serializer._ignore_paths,
+                )
                 guessed_config = self._guess_hashing_config(expected_manifest)
                 hashing_config._serializer = guessed_config._serializer
         else:

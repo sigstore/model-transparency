@@ -843,6 +843,19 @@ class TestVerifierUsesRecordedSerialization:
             hashing.Config().set_ignored_paths(paths=["unsigned"])
         ).verify(model_path, signature)
 
+    def test_callers_serialization_ignored_paths_are_kept(self, tmp_path):
+        """Switching the serialization keeps its own ignore_paths too."""
+        signature = self._sign(
+            tmp_path,
+            hashing.Config().use_file_serialization(hashing_algorithm="blake3"),
+        )
+        model_path = tmp_path / "model"
+        (model_path / "unsigned").write_text("unsigned")
+
+        self._verifier().set_hashing_config(
+            hashing.Config().use_file_serialization(ignore_paths=["unsigned"])
+        ).verify(model_path, signature)
+
     def test_modified_model_still_fails(self, tmp_path):
         """Using the recorded serialization still detects a changed file."""
         signature = self._sign(
