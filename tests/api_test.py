@@ -417,6 +417,46 @@ class TestKeySigning:
         with pytest.raises(ValueError, match="Missing files"):
             config.verify(model, signature)
 
+    @pytest.mark.parametrize("use_shards", [False, True])
+    def test_serialization_ignore_paths_are_not_signed(
+        self, base_path, tmp_path, use_shards
+    ):
+        os.chdir(base_path)
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_text("weights")
+        (model / "notes").write_text("scratch, excluded from signing")
+        signature = tmp_path / "model.sig"
+
+        def make_hashing_config(**kwargs):
+            config = hashing.Config().set_ignored_paths(
+                paths=[], ignore_git_paths=False
+            )
+            if use_shards:
+                return config.use_shard_serialization(**kwargs)
+            return config.use_file_serialization(**kwargs)
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(
+            make_hashing_config(ignore_paths=[Path("notes")])
+        ).sign(model, signature)
+
+        # The signature records "notes" as ignored, so it must not cover it.
+        assert get_ignore_paths(signature) == ["notes"]
+        assert get_signed_files(signature) == (
+            ["weights:0:7"] if use_shards else ["weights"]
+        )
+
+        # Verification skips the ignore paths recorded in the signature.
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(make_hashing_config()).verify(model, signature)
+
 
 class TestCertificateSigning:
     def test_sign_and_verify(self, base_path, populate_tmpdir):
