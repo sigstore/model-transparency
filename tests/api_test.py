@@ -824,6 +824,42 @@ class TestIgnoreUnsignedFilesTraversal:
             public_key=public_key
         ).set_ignore_unsigned_files(True).verify(model, signature)
 
+    def test_verify_accepts_single_file_model(self, tmp_path):
+        # A single-file model is signed under the name ".", which must resolve
+        # to the model file itself rather than be rejected as outside it.
+        model = tmp_path / "model.bin"
+        model.write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_ignore_unsigned_files(True).verify(model, signature)
+
+    def test_verify_single_file_model_detects_tampering(self, tmp_path):
+        model = tmp_path / "model.bin"
+        model.write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+        model.write_bytes(b"tampered weights")
+
+        with pytest.raises(ValueError, match="Signature mismatch"):
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).set_ignore_unsigned_files(True).verify(model, signature)
+
     def test_verify_accepts_file_symlink_outside_model(self, tmp_path):
         # Hugging Face hub cache layout: snapshot files are symlinks into a
         # sibling blobs directory. Signed with allow_symlinks, they verify.

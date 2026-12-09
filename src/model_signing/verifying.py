@@ -126,11 +126,13 @@ def _signed_files_to_hash(
         file_to_hash = model_path / relative
         # Resolve only the parent so a signed file symlink pointing outside
         # the root (allowed by allow_symlinks) still verifies, while a ".."
-        # name or an escaping directory is rejected.
+        # name or an escaping directory is rejected. A single-file model is
+        # signed under the name ".", which joins back to the model path itself.
         try:
             if file_to_hash.name in ("", ".", ".."):
                 raise ValueError
-            file_to_hash.parent.resolve().relative_to(resolved_root)
+            if file_to_hash != model_path:
+                file_to_hash.parent.resolve().relative_to(resolved_root)
         except ValueError:
             raise ValueError(
                 "Signed manifest references a path outside the model "
