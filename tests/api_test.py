@@ -853,7 +853,9 @@ class TestVerifierUsesRecordedSerialization:
         (model_path / "unsigned").write_text("unsigned")
 
         self._verifier().set_hashing_config(
-            hashing.Config().use_file_serialization(ignore_paths=["unsigned"])
+            hashing.Config().use_file_serialization(
+                ignore_paths=[Path("unsigned")]
+            )
         ).verify(model_path, signature)
 
     def test_modified_model_still_fails(self, tmp_path):
