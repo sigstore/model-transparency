@@ -182,6 +182,17 @@ class Verifier(sigstore_pb.Verifier):
         _check_supported_ec_key(self._public_key)
 
     @override
+    def _check_verification_material(
+        self, verification_material: bundle_pb.VerificationMaterial
+    ) -> None:
+        if verification_material.public_key is None:
+            raise ValueError(
+                "The signature does not contain a public key identifier, so "
+                "it cannot be verified with a public key. Use the "
+                "verification method that matches how the model was signed."
+            )
+
+    @override
     def _verify_bundle(
         self, bundle: bundle_pb.Bundle, verification_time: datetime | None
     ) -> tuple[str, bytes]:
@@ -192,16 +203,8 @@ class Verifier(sigstore_pb.Verifier):
 
         hash_bytes = hashlib.sha256(raw_bytes).digest().hex()
 
-        bundle_public_key = bundle.verification_material.public_key
-        if bundle_public_key is None:
-            raise ValueError(
-                "The signature does not contain a public key identifier, so "
-                "it cannot be verified with a public key. Use the "
-                "verification method that matches how the model was signed."
-            )
-
-        if bundle_public_key.hint:
-            key_hint = bundle_public_key.hint
+        if bundle.verification_material.public_key.hint:
+            key_hint = bundle.verification_material.public_key.hint
             if key_hint != hash_bytes:
                 raise ValueError(
                     "Key mismatch: The public key hash in the signature's "
