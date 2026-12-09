@@ -227,3 +227,39 @@ class TestShardLevelManifest:
         assert descriptors[0].digest.digest_value == b"hash1"
         assert descriptors[1].digest.digest_value == b"hash2"
         assert descriptors[2].digest.digest_value == b"hash3"
+
+
+class TestSerializationIgnorePaths:
+    """Ignore paths are recorded with `/`, whatever the signing OS."""
+
+    def test_file_serialization_records_posix_ignore_paths(self):
+        serialization = manifest._FileSerialization(
+            "sha256", ignore_paths=[pathlib.PureWindowsPath("sub\\ignored")]
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored"]
+
+    def test_shard_serialization_records_posix_ignore_paths(self):
+        serialization = manifest._ShardSerialization(
+            "sha256", 42, ignore_paths=[pathlib.PureWindowsPath("sub\\ignored")]
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored"]
+
+    def test_ignore_paths_read_from_signature_are_unchanged(self):
+        serialization = manifest.SerializationType.from_args(
+            {
+                "method": "files",
+                "hash_type": "sha256",
+                "allow_symlinks": False,
+                "ignore_paths": ["sub/ignored", "model.sig"],
+            }
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored", "model.sig"]
