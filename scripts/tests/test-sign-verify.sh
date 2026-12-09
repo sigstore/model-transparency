@@ -51,6 +51,23 @@ if [ "${res}" != "${exp}" ]; then
 fi
 
 echo
+echo "Testing 'digest' matches the signed subject"
+
+res=$(python -m model_signing \
+	digest \
+	--signature "${sigfile}" \
+	--ignore-paths "${ignorefile}" \
+	"${TMPDIR}")
+exp="sha256:$(jq -r .dsseEnvelope.payload < "${sigfile}" | \
+	base64 -d | jq -r '.subject[0].digest.sha256')"
+if [ "${res}" != "${exp}" ]; then
+	echo "Error: 'digest' does not match the signed subject"
+	echo "Expected: ${exp}"
+	echo "Actual  : ${res}"
+	exit 1
+fi
+
+echo
 echo "Testing 'sign/verify' certificate"
 
 if ! python -m model_signing \
