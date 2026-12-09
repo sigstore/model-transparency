@@ -44,6 +44,7 @@ from typing import Self
 
 from model_signing import hashing
 from model_signing import manifest
+from model_signing._hashing import hashing as hashing_engine
 from model_signing._signing import sign_certificate as certificate
 from model_signing._signing import sign_ec_key as ec_key
 from model_signing._signing import sign_sigstore as sigstore
@@ -142,6 +143,11 @@ def _signed_files_to_hash(
     return list(files_to_hash)
 
 
+def _format_digest(digest: hashing_engine.Digest) -> str:
+    """Formats a digest for an error message, as `algorithm:hex`."""
+    return f"{digest.algorithm}:{digest.digest_hex}"
+
+
 class Config:
     """Configuration to use when verifying models against signatures.
 
@@ -226,7 +232,7 @@ class Config:
             diff_message = self._get_manifest_diff(
                 actual_manifest, expected_manifest
             )
-            raise ValueError(f"Signature mismatch: {diff_message}")
+            raise ValueError(f"Signature mismatch: {'; '.join(diff_message)}")
 
     def _get_manifest_diff(self, actual, expected) -> list[str]:
         diffs = []
@@ -258,11 +264,13 @@ class Config:
 
         common_files = set(actual_hashes.keys()) & set(expected_hashes.keys())
         for identifier in sorted(common_files):
-            if actual_hashes[identifier] != expected_hashes[identifier]:
+            expected_digest = expected_hashes[identifier]
+            actual_digest = actual_hashes[identifier]
+            if actual_digest != expected_digest:
                 diffs.append(
                     f"Hash mismatch for '{identifier}': "
-                    f"Expected '{expected_hashes[identifier]}', "
-                    f"Actual '{actual_hashes[identifier]}'"
+                    f"Expected '{_format_digest(expected_digest)}', "
+                    f"Actual '{_format_digest(actual_digest)}'"
                 )
         return diffs
 
