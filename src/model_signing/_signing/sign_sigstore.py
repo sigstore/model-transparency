@@ -14,6 +14,7 @@
 
 """Sigstore based signature, signers and verifiers."""
 
+import json
 import pathlib
 from typing import Self, cast
 
@@ -55,7 +56,33 @@ class Signature(signing.Signature):
     @override
     def read(cls, path: pathlib.Path) -> Self:
         content = path.read_text(encoding="utf-8")
-        return cls(sigstore_models.Bundle.from_json(content))
+        try:
+            return cls(sigstore_models.Bundle.from_json(content))
+        except sigstore_models.InvalidBundle as err:
+            if _has_key_or_certificate_material(content):
+                raise ValueError(
+                    "The signature does not contain a Sigstore certificate, "
+                    "so it cannot be verified with Sigstore. Use the "
+                    "verification method that matches how the model was "
+                    "signed."
+                ) from err
+            raise
+
+
+def _has_key_or_certificate_material(content: str) -> bool:
+    """Returns whether a bundle was signed with a public key or certificate.
+
+    Bundles signed with a private key record a `publicKey` and bundles
+    signed with a certificate record an `x509CertificateChain` instead of the
+    Sigstore `certificate`.
+    """
+    try:
+        material = json.loads(content).get("verificationMaterial")
+    except (ValueError, AttributeError):
+        return False
+    if not isinstance(material, dict):
+        return False
+    return "publicKey" in material or "x509CertificateChain" in material
 
 
 class Signer(signing.Signer):
