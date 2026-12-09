@@ -15,6 +15,7 @@
 """Tests for the top level API."""
 
 from base64 import b64decode
+from base64 import b64encode
 from collections.abc import Iterable
 from datetime import datetime
 from datetime import timedelta
@@ -1240,3 +1241,59 @@ class TestShardSerializationRoundTrip:
             verifier.set_hashing_config(hashing_config()).verify(
                 model, signature
             )
+
+
+class TestTamperedSignatureContent:
+    """A signature that does not match its content fails with a clear error.
+
+    The key and certificate verifiers let `InvalidSignature` escape, which has
+    no message, so the CLI printed "Verification failed with error: " and
+    nothing else.
+    """
+
+    _KEYS = TESTDATA / "keys/certificate"
+
+    def _tamper(self, signature: Path) -> None:
+        """Changes the signed payload without updating the signature."""
+        bundle = json.loads(signature.read_text())
+        envelope = bundle["dsseEnvelope"]
+        payload = json.loads(b64decode(envelope["payload"]))
+        payload["subject"][0]["name"] = "tampered"
+        envelope["payload"] = b64encode(json.dumps(payload).encode()).decode()
+        signature.write_text(json.dumps(bundle))
+
+    def _model(self, tmp_path: Path) -> Path:
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_text("weights")
+        return model_path
+
+    def test_key_signature(self, tmp_path):
+        model_path = self._model(tmp_path)
+        signature = tmp_path / "model.sig"
+        signing.Config().use_elliptic_key_signer(
+            private_key=self._KEYS / "signing-key.pem"
+        ).sign(model_path, signature)
+        self._tamper(signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=self._KEYS / "signing-key-pub.pem"
+        )
+        with pytest.raises(ValueError, match="Signature verification failed"):
+            verifier.verify(model_path, signature)
+
+    def test_certificate_signature(self, tmp_path):
+        model_path = self._model(tmp_path)
+        signature = tmp_path / "model.sig"
+        signing.Config().use_certificate_signer(
+            private_key=self._KEYS / "signing-key.pem",
+            signing_certificate=self._KEYS / "signing-key-cert.pem",
+            certificate_chain=[self._KEYS / "int-ca-cert.pem"],
+        ).sign(model_path, signature)
+        self._tamper(signature)
+
+        verifier = verifying.Config().use_certificate_verifier(
+            certificate_chain=[self._KEYS / "ca-cert.pem"]
+        )
+        with pytest.raises(ValueError, match="Signature verification failed"):
+            verifier.verify(model_path, signature)
