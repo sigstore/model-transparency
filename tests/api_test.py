@@ -1158,10 +1158,13 @@ class TestStrPaths:
 
     def test_pkcs11_certificate_signer_accepts_str_paths(self, monkeypatch):
         pkcs11 = pytest.importorskip("model_signing._signing.sign_pkcs11")
-        calls = []
-        monkeypatch.setattr(
-            pkcs11, "CertSigner", lambda *args, **kwargs: calls.append(args)
-        )
+        received = {}
+
+        def cert_signer(_, signing_certificate, certificate_chain, **kwargs):
+            received["signing_certificate"] = signing_certificate
+            received["certificate_chain"] = certificate_chain
+
+        monkeypatch.setattr(pkcs11, "CertSigner", cert_signer)
 
         signing.Config().use_pkcs11_certificate_signer(
             pkcs11_uri="pkcs11:token=test",
@@ -1169,9 +1172,10 @@ class TestStrPaths:
             certificate_chain=["ca.pem", "int-ca.pem"],
         )
 
-        [(_, signing_certificate, certificate_chain)] = calls
-        assert signing_certificate == Path("cert.pem")
-        assert certificate_chain == [Path("ca.pem"), Path("int-ca.pem")]
+        assert received == {
+            "signing_certificate": Path("cert.pem"),
+            "certificate_chain": [Path("ca.pem"), Path("int-ca.pem")],
+        }
 
 
 class TestSignAllowSymlinkDeprecation:
