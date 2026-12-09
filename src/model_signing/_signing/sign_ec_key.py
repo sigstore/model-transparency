@@ -91,6 +91,7 @@ class Signer(sigstore_pb.Signer):
         private_key_path: pathlib.Path,
         password: str | None = None,
         tsa_url: str | None = None,
+        deterministic_signing: bool = True,
     ):
         """Initializes the signer with the private key and optional password.
 
@@ -98,12 +99,15 @@ class Signer(sigstore_pb.Signer):
             private_key_path: The path to the PEM encoded private key.
             password: Optional password for the private key.
             tsa_url: Optional URL of an RFC 3161 Timestamp Authority.
+            deterministic_signing: Whether to sign with deterministic ECDSA
+              as defined in RFC 6979. If False, the ECDSA nonce is random.
         """
         self._private_key = serialization.load_pem_private_key(
             private_key_path.read_bytes(), password
         )
         _check_supported_ec_key(self._private_key.public_key())
         self._tsa_url = tsa_url
+        self._deterministic_signing = deterministic_signing
 
     @override
     def sign(self, payload: signing.Payload) -> signing.Signature:
@@ -113,7 +117,10 @@ class Signer(sigstore_pb.Signer):
 
         signature_bytes = self._private_key.sign(
             sigstore_pb.pae(raw_payload),
-            ec.ECDSA(get_ec_key_hash(self._private_key.public_key())),
+            ec.ECDSA(
+                get_ec_key_hash(self._private_key.public_key()),
+                deterministic_signing=self._deterministic_signing,
+            ),
         )
 
         raw_signature = intoto_pb.Signature(

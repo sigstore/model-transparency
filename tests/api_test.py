@@ -266,15 +266,41 @@ class TestKeySigning:
             public_key=public_key
         ).set_hashing_config(hashing_config).verify(model_path, signature)
 
-        # The in-memory payload matches what writing to disk produces. The
-        # bundle signature itself is non-deterministic (ECDSA), so we compare
-        # the signed DSSE payload rather than the raw bytes.
+        # The in-memory envelope matches what writing to disk produces. Key
+        # signing uses deterministic ECDSA (RFC 6979), so the signature over
+        # the same payload with the same key is identical too.
         config.sign(model_path, signature)
         disk_bundle = json.loads(signature.read_text())
-        disk_payload = json.loads(
-            b64decode(disk_bundle["dsseEnvelope"]["payload"])
+        assert disk_bundle["dsseEnvelope"] == bundle["dsseEnvelope"]
+
+    def test_sign_with_random_nonce(self, populate_tmpdir):
+        model_path = populate_tmpdir
+        signature = Path(model_path / "model.sig")
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        hashing_config = hashing.Config().set_ignored_paths(
+            paths=[signature], ignore_git_paths=False
         )
-        assert payload == disk_payload
+        config = (
+            signing.Config()
+            .use_elliptic_key_signer(
+                private_key=private_key, deterministic_signing=False
+            )
+            .set_hashing_config(hashing_config)
+        )
+
+        # With a random ECDSA nonce, signing the same model twice gives
+        # different signatures, and each one still verifies.
+        first = json.loads(config.sign_to_bytes(model_path))
+        config.sign(model_path, signature)
+        second = json.loads(signature.read_text())
+        assert (
+            first["dsseEnvelope"]["signatures"]
+            != second["dsseEnvelope"]["signatures"]
+        )
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(hashing_config).verify(model_path, signature)
 
     def test_sign_and_verify(self, base_path, populate_tmpdir):
         os.chdir(base_path)
