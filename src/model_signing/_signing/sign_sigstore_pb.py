@@ -219,6 +219,10 @@ class Verifier(signing.Verifier):
                 f"but expected {_BUNDLE_MEDIA_TYPE}"
             )
 
+        # Check this before the timestamp, which may need to fetch the Sigstore
+        # trusted root over the network.
+        self._check_verification_material(bundle.verification_material)
+
         envelope = bundle.dsse_envelope
         verification_time = verify_timestamp(
             bundle.verification_material,
@@ -228,6 +232,18 @@ class Verifier(signing.Verifier):
             trusted_root_loader=lambda: self._trusted_root,
         )
         return self._verify_bundle(bundle, verification_time)
+
+    def _check_verification_material(
+        self, verification_material: bundle_pb.VerificationMaterial
+    ) -> None:
+        """Checks that the signature was made with this verification method.
+
+        The default accepts any verification material.
+
+        Raises:
+            ValueError: The verification material is for another method, for
+              example a certificate when verifying with a public key.
+        """
 
     @abc.abstractmethod
     def _verify_bundle(
