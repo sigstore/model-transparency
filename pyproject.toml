@@ -31,7 +31,7 @@ dependencies = [
   "blake3",
   "certifi",
   "click",
-  "cryptography",
+  "cryptography>=43.0.0",
   "in-toto-attestation",
   "pyOpenSSL",
   "rfc3161-client>=1.0.6,<1.1.0",

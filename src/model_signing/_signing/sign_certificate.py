@@ -48,6 +48,7 @@ class Signer(ec_key.Signer):
         signing_certificate_path: pathlib.Path,
         certificate_chain_paths: Iterable[pathlib.Path],
         tsa_url: str | None = None,
+        deterministic_signing: bool = True,
     ):
         """Initializes the signer with the key, certificate and trust chain.
 
@@ -57,12 +58,18 @@ class Signer(ec_key.Signer):
             certificate_chain_paths: Paths to other certificates used to
               establish chain of trust.
             tsa_url: Optional URL of an RFC 3161 Timestamp Authority.
+            deterministic_signing: Whether to sign with deterministic ECDSA
+              as defined in RFC 6979. If False, the ECDSA nonce is random.
 
         Raises:
             ValueError: Signing certificate's public key does not match the
               private key's public pair.
         """
-        super().__init__(private_key_path, tsa_url=tsa_url)
+        super().__init__(
+            private_key_path,
+            tsa_url=tsa_url,
+            deterministic_signing=deterministic_signing,
+        )
         self._signing_certificate = x509.load_pem_x509_certificate(
             signing_certificate_path.read_bytes()
         )

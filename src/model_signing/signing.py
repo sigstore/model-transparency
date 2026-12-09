@@ -243,6 +243,7 @@ class Config:
         private_key: hashing.PathLike,
         password: str | None = None,
         tsa_url: str | None = None,
+        deterministic_signing: bool = True,
     ) -> Self:
         """Configures the signing to be performed using elliptic curve keys.
 
@@ -254,12 +255,18 @@ class Config:
             password: An optional password for the key, if encrypted.
             tsa_url: Optional URL of an RFC 3161 Timestamp Authority. When
               provided, the signature will include a trusted timestamp.
+            deterministic_signing: Whether to sign with deterministic ECDSA
+              as defined in RFC 6979 (the default). If False, the ECDSA nonce
+              is random.
 
         Return:
             The new signing configuration.
         """
         self._signer = ec_key.Signer(
-            pathlib.Path(private_key), password, tsa_url=tsa_url
+            pathlib.Path(private_key),
+            password,
+            tsa_url=tsa_url,
+            deterministic_signing=deterministic_signing,
         )
         return self
 
@@ -270,6 +277,7 @@ class Config:
         signing_certificate: hashing.PathLike,
         certificate_chain: Iterable[hashing.PathLike],
         tsa_url: str | None = None,
+        deterministic_signing: bool = True,
     ) -> Self:
         """Configures the signing to be performed using signing certificates.
 
@@ -283,6 +291,9 @@ class Config:
               a chain of trust.
             tsa_url: Optional URL of an RFC 3161 Timestamp Authority. When
               provided, the signature will include a trusted timestamp.
+            deterministic_signing: Whether to sign with deterministic ECDSA
+              as defined in RFC 6979 (the default). If False, the ECDSA nonce
+              is random.
 
         Return:
             The new signing configuration.
@@ -292,6 +303,7 @@ class Config:
             pathlib.Path(signing_certificate),
             [pathlib.Path(c) for c in certificate_chain],
             tsa_url=tsa_url,
+            deterministic_signing=deterministic_signing,
         )
         return self
 
