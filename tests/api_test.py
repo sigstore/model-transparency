@@ -15,9 +15,11 @@
 """Tests for the top level API."""
 
 from base64 import b64decode
+from base64 import b64encode
 from collections.abc import Iterable
 from datetime import datetime
 from datetime import timedelta
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -333,6 +335,45 @@ class TestKeySigning:
         )
         assert get_model_name(signature) == os.path.basename(model_path)
 
+    def test_mismatch_message_is_readable(self, base_path, tmp_path):
+        os.chdir(base_path)
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_text("weights")
+        (model / "config").write_text("config")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+        config = verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+
+        (model / "weights").write_text("tampered")
+        expected = hashlib.sha256(b"weights").hexdigest()
+        actual = hashlib.sha256(b"tampered").hexdigest()
+        with pytest.raises(ValueError, match="Signature mismatch") as exc_info:
+            config.verify(model, signature)
+        assert str(exc_info.value) == (
+            "Signature mismatch: Hash mismatch for 'weights': "
+            f"Expected 'sha256:{expected}', Actual 'sha256:{actual}'"
+        )
+
+        (model / "weights").write_text("weights")
+        (model / "config").unlink()
+        (model / "extra").write_text("extra")
+        with pytest.raises(ValueError, match="Signature mismatch") as exc_info:
+            config.verify(model, signature)
+        assert str(exc_info.value) == (
+            "Signature mismatch: Extra files found in model 'model': extra; "
+            "Missing files in model 'model': config"
+        )
+
     def test_reused_config_does_not_leak_ignore_paths(
         self, base_path, tmp_path
     ):
@@ -416,6 +457,46 @@ class TestKeySigning:
         (model / "__init__.py").unlink()
         with pytest.raises(ValueError, match="Missing files"):
             config.verify(model, signature)
+
+    @pytest.mark.parametrize("use_shards", [False, True])
+    def test_serialization_ignore_paths_are_not_signed(
+        self, base_path, tmp_path, use_shards
+    ):
+        os.chdir(base_path)
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights").write_text("weights")
+        (model / "notes").write_text("scratch, excluded from signing")
+        signature = tmp_path / "model.sig"
+
+        def make_hashing_config(**kwargs):
+            config = hashing.Config().set_ignored_paths(
+                paths=[], ignore_git_paths=False
+            )
+            if use_shards:
+                return config.use_shard_serialization(**kwargs)
+            return config.use_file_serialization(**kwargs)
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(
+            make_hashing_config(ignore_paths=[Path("notes")])
+        ).sign(model, signature)
+
+        # The signature records "notes" as ignored, so it must not cover it.
+        assert get_ignore_paths(signature) == ["notes"]
+        assert get_signed_files(signature) == (
+            ["weights:0:7"] if use_shards else ["weights"]
+        )
+
+        # Verification skips the ignore paths recorded in the signature.
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(make_hashing_config()).verify(model, signature)
 
 
 class TestCertificateSigning:
@@ -784,6 +865,42 @@ class TestIgnoreUnsignedFilesTraversal:
             public_key=public_key
         ).set_ignore_unsigned_files(True).verify(model, signature)
 
+    def test_verify_accepts_single_file_model(self, tmp_path):
+        # A single-file model is signed under the name ".", which must resolve
+        # to the model file itself rather than be rejected as outside it.
+        model = tmp_path / "model.bin"
+        model.write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_ignore_unsigned_files(True).verify(model, signature)
+
+    def test_verify_single_file_model_detects_tampering(self, tmp_path):
+        model = tmp_path / "model.bin"
+        model.write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+        model.write_bytes(b"tampered weights")
+
+        with pytest.raises(ValueError, match="Signature mismatch"):
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).set_ignore_unsigned_files(True).verify(model, signature)
+
     def test_verify_accepts_file_symlink_outside_model(self, tmp_path):
         # Hugging Face hub cache layout: snapshot files are symlinks into a
         # sibling blobs directory. Signed with allow_symlinks, they verify.
@@ -1124,3 +1241,59 @@ class TestShardSerializationRoundTrip:
             verifier.set_hashing_config(hashing_config()).verify(
                 model, signature
             )
+
+
+class TestTamperedSignatureContent:
+    """A signature that does not match its content fails with a clear error.
+
+    The key and certificate verifiers let `InvalidSignature` escape, which has
+    no message, so the CLI printed "Verification failed with error: " and
+    nothing else.
+    """
+
+    _KEYS = TESTDATA / "keys/certificate"
+
+    def _tamper(self, signature: Path) -> None:
+        """Changes the signed payload without updating the signature."""
+        bundle = json.loads(signature.read_text())
+        envelope = bundle["dsseEnvelope"]
+        payload = json.loads(b64decode(envelope["payload"]))
+        payload["subject"][0]["name"] = "tampered"
+        envelope["payload"] = b64encode(json.dumps(payload).encode()).decode()
+        signature.write_text(json.dumps(bundle))
+
+    def _model(self, tmp_path: Path) -> Path:
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_text("weights")
+        return model_path
+
+    def test_key_signature(self, tmp_path):
+        model_path = self._model(tmp_path)
+        signature = tmp_path / "model.sig"
+        signing.Config().use_elliptic_key_signer(
+            private_key=self._KEYS / "signing-key.pem"
+        ).sign(model_path, signature)
+        self._tamper(signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=self._KEYS / "signing-key-pub.pem"
+        )
+        with pytest.raises(ValueError, match="Signature verification failed"):
+            verifier.verify(model_path, signature)
+
+    def test_certificate_signature(self, tmp_path):
+        model_path = self._model(tmp_path)
+        signature = tmp_path / "model.sig"
+        signing.Config().use_certificate_signer(
+            private_key=self._KEYS / "signing-key.pem",
+            signing_certificate=self._KEYS / "signing-key-cert.pem",
+            certificate_chain=[self._KEYS / "int-ca-cert.pem"],
+        ).sign(model_path, signature)
+        self._tamper(signature)
+
+        verifier = verifying.Config().use_certificate_verifier(
+            certificate_chain=[self._KEYS / "ca-cert.pem"]
+        )
+        with pytest.raises(ValueError, match="Signature verification failed"):
+            verifier.verify(model_path, signature)

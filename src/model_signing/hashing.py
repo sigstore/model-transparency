@@ -295,7 +295,8 @@ class Config:
               serialization would raise an error. `hash` applies this value,
               replacing any earlier `set_allow_symlinks` setting. A later
               `set_allow_symlinks` call replaces it again.
-            ignore_paths: Paths of files to ignore during serialization.
+            ignore_paths: Paths of files to ignore, relative to the model
+              directory. They are recorded in the signature as ignored.
 
         Returns:
             The new hashing configuration with the new serialization method.
@@ -347,7 +348,8 @@ class Config:
               serialization would raise an error. `hash` applies this value,
               replacing any earlier `set_allow_symlinks` setting. A later
               `set_allow_symlinks` call replaces it again.
-            ignore_paths: Paths of files to ignore.
+            ignore_paths: Paths of files to ignore, relative to the model
+              directory. They are recorded in the signature as ignored.
 
         Returns:
             The new hashing configuration with the new serialization method.
