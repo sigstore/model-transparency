@@ -312,11 +312,20 @@ def main(log_level: str) -> None:
 
 @main.command(name="digest")
 @_model_path_argument
+@click.option(
+    "--signature",
+    type=pathlib.Path,
+    metavar="SIGNATURE_PATH",
+    default=pathlib.Path("model.sig"),
+    help="Signature file to leave out, as when signing. Defaults to "
+    "`model.sig`.",
+)
 @_ignore_paths_option
 @_ignore_git_paths_option
 @_allow_symlinks_option
 def _digest(
     model_path: pathlib.Path,
+    signature: pathlib.Path,
     ignore_paths: Iterable[pathlib.Path],
     ignore_git_paths: bool,
     allow_symlinks: bool,
@@ -328,13 +337,16 @@ def _digest(
 
     By default, git-related files are ignored (same behavior as the sign
     command). Use --no-ignore-git-paths to include them. To ignore other
-    files from the directory serialization, use --ignore-paths.
+    files from the directory serialization, use --ignore-paths. The signature
+    file (`--signature`) is left out too, as when signing.
     """
     from model_signing._hashing import memory
 
     try:
         # First, generate the manifest of the model directory
-        ignored = _resolve_ignore_paths(model_path, list(ignore_paths))
+        ignored = _resolve_ignore_paths(
+            model_path, list(ignore_paths) + [signature]
+        )
         manifest = (
             model_signing.hashing.Config()
             .set_ignored_paths(paths=ignored, ignore_git_paths=ignore_git_paths)
