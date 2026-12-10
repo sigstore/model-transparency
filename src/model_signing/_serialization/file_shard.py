@@ -81,7 +81,9 @@ class Serializer(serialization.Serializer):
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
               serialization would raise an error.
-            ignore_paths: The paths of files to ignore.
+            ignore_paths: The paths of files to ignore, relative to the model
+              directory. They are left out of the manifest and recorded in
+              it as ignored.
         """
         self._hasher_factory = sharded_hasher_factory
         self._max_workers = max_workers
@@ -146,8 +148,16 @@ class Serializer(serialization.Serializer):
             files_to_hash = itertools.chain(
                 (model_path,), model_path.glob("**/*")
             )
+        # The ignore paths given at construction are recorded in the manifest
+        # as relative to the model, so they must also be left out of it.
+        # Otherwise the signature lists them as ignored while still covering
+        # them, and verification, which skips them, can never succeed.
+        all_ignore_paths = [
+            *ignore_paths,
+            *(model_path / p for p in self._ignore_paths),
+        ]
         for path in files_to_hash:
-            if serialization.should_ignore(path, ignore_paths):
+            if serialization.should_ignore(path, all_ignore_paths):
                 continue
             if (
                 self._allow_symlinks

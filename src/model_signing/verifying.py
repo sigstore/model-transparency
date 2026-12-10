@@ -26,7 +26,7 @@ model_signing.verifying.Config().use_sigstore_verifier(
 The same verification configuration can be used to verify multiple models:
 
 ```python
-verifying_config = model_signing.signing.Config().use_elliptic_key_verifier(
+verifying_config = model_signing.verifying.Config().use_elliptic_key_verifier(
     public_key="key.pub"
 )
 
@@ -44,6 +44,7 @@ from typing import Self
 
 from model_signing import hashing
 from model_signing import manifest
+from model_signing._hashing import hashing as hashing_engine
 from model_signing._signing import sign_certificate as certificate
 from model_signing._signing import sign_ec_key as ec_key
 from model_signing._signing import sign_sigstore as sigstore
@@ -126,11 +127,13 @@ def _signed_files_to_hash(
         file_to_hash = model_path / relative
         # Resolve only the parent so a signed file symlink pointing outside
         # the root (allowed by allow_symlinks) still verifies, while a ".."
-        # name or an escaping directory is rejected.
+        # name or an escaping directory is rejected. A single-file model is
+        # signed under the name ".", which joins back to the model path itself.
         try:
             if file_to_hash.name in ("", ".", ".."):
                 raise ValueError
-            file_to_hash.parent.resolve().relative_to(resolved_root)
+            if file_to_hash != model_path:
+                file_to_hash.parent.resolve().relative_to(resolved_root)
         except ValueError:
             raise ValueError(
                 "Signed manifest references a path outside the model "
@@ -138,6 +141,11 @@ def _signed_files_to_hash(
             ) from None
         files_to_hash.setdefault(file_to_hash, None)
     return list(files_to_hash)
+
+
+def _format_digest(digest: hashing_engine.Digest) -> str:
+    """Formats a digest for an error message, as `algorithm:hex`."""
+    return f"{digest.algorithm}:{digest.digest_hex}"
 
 
 class Config:
@@ -224,7 +232,7 @@ class Config:
             diff_message = self._get_manifest_diff(
                 actual_manifest, expected_manifest
             )
-            raise ValueError(f"Signature mismatch: {diff_message}")
+            raise ValueError(f"Signature mismatch: {'; '.join(diff_message)}")
 
     def _get_manifest_diff(self, actual, expected) -> list[str]:
         diffs = []
@@ -256,11 +264,13 @@ class Config:
 
         common_files = set(actual_hashes.keys()) & set(expected_hashes.keys())
         for identifier in sorted(common_files):
-            if actual_hashes[identifier] != expected_hashes[identifier]:
+            expected_digest = expected_hashes[identifier]
+            actual_digest = actual_hashes[identifier]
+            if actual_digest != expected_digest:
                 diffs.append(
                     f"Hash mismatch for '{identifier}': "
-                    f"Expected '{expected_hashes[identifier]}', "
-                    f"Actual '{actual_hashes[identifier]}'"
+                    f"Expected '{_format_digest(expected_digest)}', "
+                    f"Actual '{_format_digest(actual_digest)}'"
                 )
         return diffs
 
