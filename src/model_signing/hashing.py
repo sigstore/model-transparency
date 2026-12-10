@@ -139,14 +139,16 @@ class Config:
         # model directory. Join them to ``model_path`` and ensure they do not
         # escape it.
         model_path = pathlib.Path(model_path)
+        # Compare against the absolute model path so an absolute ignored path
+        # still matches when model_path is relative.
+        model_root = model_path.absolute()
         ignored_paths = []
         for p in self._ignored_paths:
-            full = model_path / p
             try:
-                full.relative_to(model_path)
+                relative = (model_root / p).relative_to(model_root)
             except ValueError:
                 continue
-            ignored_paths.append(full)
+            ignored_paths.append(model_path / relative)
 
         if self._ignore_git_paths:
             ignored_paths.extend(
@@ -410,12 +412,11 @@ class Config:
                    the model directory.
         """
         newset = set(self._ignored_paths)
-        model_path = pathlib.Path(model_path)
+        model_root = pathlib.Path(model_path).absolute()
         for p in paths:
             candidate = pathlib.Path(p)
-            full = model_path / candidate
             try:
-                full.relative_to(model_path)
+                (model_root / candidate).relative_to(model_root)
             except ValueError:
                 continue
             newset.add(candidate)
