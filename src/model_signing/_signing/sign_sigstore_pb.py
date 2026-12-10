@@ -156,17 +156,31 @@ class Signature(signing.Signature):
     @override
     def read(cls, path: pathlib.Path) -> Self:
         content = path.read_text(encoding="utf-8")
-        parsed_dict = json.loads(content)
+        try:
+            parsed_dict = json.loads(content)
+        except json.JSONDecodeError as err:
+            raise ValueError(
+                f"Signature file '{path}' is not valid JSON: {err}"
+            ) from err
+        if not isinstance(parsed_dict, dict) or not isinstance(
+            parsed_dict.get("verificationMaterial"), dict
+        ):
+            raise ValueError(
+                f"Signature file '{path}' is not a Sigstore bundle: expected a"
+                " JSON object with a 'verificationMaterial' object"
+            )
 
         # adjust parsed_dict due to previous usage of protobufs
-        if "tlogEntries" not in parsed_dict["verificationMaterial"]:
-            parsed_dict["verificationMaterial"]["tlogEntries"] = []
-        if "publicKey" in parsed_dict["verificationMaterial"]:
-            if "hint" not in parsed_dict["verificationMaterial"]["publicKey"]:
-                parsed_dict["verificationMaterial"]["publicKey"]["hint"] = None
+        verification_material = parsed_dict["verificationMaterial"]
+        if "tlogEntries" not in verification_material:
+            verification_material["tlogEntries"] = []
+        public_key = verification_material.get("publicKey")
+        if isinstance(public_key, dict):
+            if "hint" not in public_key:
+                public_key["hint"] = None
             for k in ["rawBytes", "keyDetails"]:
-                if k in parsed_dict["verificationMaterial"]["publicKey"]:
-                    del parsed_dict["verificationMaterial"]["publicKey"][k]
+                if k in public_key:
+                    del public_key[k]
 
         return cls(bundle_pb.Bundle.from_dict(parsed_dict))
 

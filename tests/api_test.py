@@ -1297,3 +1297,40 @@ class TestTamperedSignatureContent:
         )
         with pytest.raises(ValueError, match="Signature verification failed"):
             verifier.verify(model_path, signature)
+
+
+class TestMalformedSignatureFile:
+    """A file that is not a Sigstore bundle fails with a clear error."""
+
+    @pytest.mark.parametrize(
+        ("content", "message"),
+        [
+            ("not json", "is not valid JSON"),
+            ("[]", "is not a Sigstore bundle"),
+            ("{}", "is not a Sigstore bundle"),
+            ('{"verificationMaterial": []}', "is not a Sigstore bundle"),
+        ],
+    )
+    def test_verify_reports_malformed_signature(
+        self, tmp_path, content, message
+    ):
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_bytes(b"weights")
+        signature = tmp_path / "model.sig"
+        signature.write_text(content)
+        public_key = TESTDATA / "keys/certificate/signing-key-pub.pem"
+
+        with pytest.raises(ValueError, match=message):
+            verifying.Config().use_elliptic_key_verifier(
+                public_key=public_key
+            ).verify(model_path, signature)
+
+    def test_non_object_public_key_fails_validation(self, tmp_path):
+        signature = tmp_path / "model.sig"
+        signature.write_text('{"verificationMaterial": {"publicKey": 3}}')
+
+        # Left to the bundle model to reject, instead of a TypeError while
+        # adjusting the public key fields.
+        with pytest.raises(ValueError, match="publicKey"):
+            sign_sigstore_pb.Signature.read(signature)
