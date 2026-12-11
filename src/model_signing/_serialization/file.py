@@ -164,8 +164,9 @@ class Serializer(serialization.Serializer):
             rel_ignore_paths = []
             for p in ignore_paths:
                 rp = os.path.relpath(p, model_path)
-                # rp may start with "../" if it is not relative to model_path
-                if not rp.startswith("../"):
+                # rp starts with ".." if it is not relative to model_path. The
+                # separator is "\\" on Windows, so check with os.sep.
+                if rp != os.pardir and not rp.startswith(os.pardir + os.sep):
                     rel_ignore_paths.append(pathlib.Path(rp))
 
             hasher = self._hasher_factory(pathlib.Path())

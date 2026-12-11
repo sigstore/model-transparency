@@ -804,6 +804,47 @@ class TestTSASigning:
         rfc3161_client.decode_timestamp_response(timestamps[0].signed_timestamp)
 
 
+class TestRecordedIgnorePaths:
+    """Recorded ignore paths are portable between operating systems."""
+
+    @pytest.mark.parametrize("shard", [False, True])
+    def test_ignore_paths_are_recorded_relative_and_posix(
+        self, tmp_path, shard
+    ):
+        model_path = tmp_path / "model"
+        (model_path / "sub").mkdir(parents=True)
+        (model_path / "weights").write_bytes(b"weights")
+        (model_path / "sub" / "ignored").write_bytes(b"ignored")
+        signature = tmp_path / "model.sig"
+        keys = TESTDATA / "keys/certificate"
+
+        def new_hashing_config(paths: list[Path]) -> hashing.Config:
+            config = hashing.Config().set_ignored_paths(
+                paths=paths, ignore_git_paths=False
+            )
+            if shard:
+                config.use_shard_serialization()
+            return config
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=keys / "signing-key.pem"
+        ).set_hashing_config(
+            # The signature is outside the model directory, so it must not be
+            # recorded.
+            new_hashing_config([Path("sub") / "ignored", Path("../model.sig")])
+        ).sign(model_path, signature)
+
+        assert get_ignore_paths(signature) == ["sub/ignored"]
+
+        # The verifier is not told about the ignored file, so verification
+        # only passes if the recorded ignore path matches it.
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=keys / "signing-key-pub.pem"
+        ).set_hashing_config(new_hashing_config([])).verify(
+            model_path, signature
+        )
+
+
 class TestIgnoreUnsignedFilesTraversal:
     def _sha256(self, path: Path) -> _hashing.Digest:
         hasher = memory.SHA256()
