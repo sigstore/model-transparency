@@ -171,7 +171,9 @@ class Config:
 
     def _build_stream_hasher(
         self,
-        hashing_algorithm: Literal["sha256", "blake2", "blake3"] = "sha256",
+        hashing_algorithm: Literal[
+            "sha256", "blake2", "blake2b", "blake3"
+        ] = "sha256",
     ) -> hashing.StreamingHashEngine:
         """Builds a streaming hasher from a constant string.
 
@@ -184,7 +186,8 @@ class Config:
         match hashing_algorithm:
             case "sha256":
                 return memory.SHA256()
-            case "blake2":
+            # Signatures record BLAKE2 as "blake2b", its digest name.
+            case "blake2" | "blake2b":
                 return memory.BLAKE2()
             case "blake3":
                 return memory.BLAKE3()
