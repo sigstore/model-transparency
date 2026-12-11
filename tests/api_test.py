@@ -1139,6 +1139,45 @@ class TestSignedFilesToHash:
             verifying._signed_files_to_hash(model, mani)
 
 
+class TestStrPaths:
+    """The public API accepts str paths as well as pathlib.Path."""
+
+    _TRUST_CONFIG = str(
+        Path(__file__).parent / "_signing/testdata/custom_trust_config.json"
+    )
+
+    def test_sigstore_signer_accepts_str_trust_config(self):
+        signing.Config().use_sigstore_signer(trust_config=self._TRUST_CONFIG)
+
+    def test_sigstore_verifier_accepts_str_trust_config(self):
+        verifying.Config().use_sigstore_verifier(
+            identity="someone@example.com",
+            oidc_issuer="https://issuer.example.com",
+            trust_config=self._TRUST_CONFIG,
+        )
+
+    def test_pkcs11_certificate_signer_accepts_str_paths(self, monkeypatch):
+        pkcs11 = pytest.importorskip("model_signing._signing.sign_pkcs11")
+        received = {}
+
+        def cert_signer(_, signing_certificate, certificate_chain, **kwargs):
+            received["signing_certificate"] = signing_certificate
+            received["certificate_chain"] = certificate_chain
+
+        monkeypatch.setattr(pkcs11, "CertSigner", cert_signer)
+
+        signing.Config().use_pkcs11_certificate_signer(
+            pkcs11_uri="pkcs11:token=test",
+            signing_certificate="cert.pem",
+            certificate_chain=["ca.pem", "int-ca.pem"],
+        )
+
+        assert received == {
+            "signing_certificate": Path("cert.pem"),
+            "certificate_chain": [Path("ca.pem"), Path("int-ca.pem")],
+        }
+
+
 class TestSignAllowSymlinkDeprecation:
     """Tests deprecating allow_symlinks on signing (issue #666)."""
 

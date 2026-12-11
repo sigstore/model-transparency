@@ -44,6 +44,7 @@ All versions prior to 1.0.0 are untracked.
 - Fixed a bug where any PEM encoded key could be read during the key-based flows which resulted in a Python exception because the rest of the code only supported elliptic curve keys. ([#573](https://github.com/sigstore/model-transparency/pull/573))
 - Fixed `hashing.Config.hash()` ignoring `allow_symlinks` passed to `use_file_serialization()` and `use_shard_serialization()`. ([#688](https://github.com/sigstore/model-transparency/issues/688))
 - Fixed verification with the key or certificate verifier reporting an empty error message when the signature does not match the signed content. It now raises a `ValueError` saying that the signature verification failed. ([#718](https://github.com/sigstore/model-transparency/issues/718))
+- Fixed `signing.Config.use_sigstore_signer()` and `verifying.Config.use_sigstore_verifier()` failing with `AttributeError` when `trust_config` was given as a `str`, and `signing.Config.use_pkcs11_certificate_signer()` failing the same way for `signing_certificate` and `certificate_chain`. These now accept any path-like value, like the rest of the public API. ([#734](https://github.com/sigstore/model-transparency/issues/734))
 
 ### Removed
 - Removed Python 3.9 support due to it reaching EOL 2025-10-31 (https://devguide.python.org/versions/)

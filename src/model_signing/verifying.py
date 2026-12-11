@@ -331,7 +331,7 @@ class Config:
         identity: str,
         oidc_issuer: str,
         use_staging: bool = False,
-        trust_config: pathlib.Path | None = None,
+        trust_config: hashing.PathLike | None = None,
     ) -> Self:
         """Configures the verification of signatures produced by Sigstore.
 
@@ -359,7 +359,7 @@ class Config:
             identity=identity,
             oidc_issuer=oidc_issuer,
             use_staging=use_staging,
-            trust_config=trust_config,
+            trust_config=pathlib.Path(trust_config) if trust_config else None,
         )
         return self
 
