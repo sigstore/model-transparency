@@ -313,6 +313,20 @@ class Verifier(sigstore_pb.Verifier):
         except x509.ExtensionNotFound:
             pass
 
+        # A key usage, when present, restricts the key too, and both extensions
+        # must be honoured (RFC 5280 4.2.1.12). A key not allowed to verify
+        # signatures (neither digitalSignature nor contentCommitment, as in a
+        # key agreement only certificate) must be rejected even when the
+        # extended key usage lists code signing.
+        try:
+            key_usage = extensions.get_extension_for_class(x509.KeyUsage).value
+            if not (
+                key_usage.digital_signature or key_usage.content_commitment
+            ):
+                can_use_for_signing = False
+        except x509.ExtensionNotFound:
+            pass
+
         if not can_use_for_signing:
             raise ValueError("Signing certificate cannot be used for signing")
 
