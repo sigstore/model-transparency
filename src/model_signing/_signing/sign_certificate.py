@@ -185,6 +185,18 @@ class Verifier(sigstore_pb.Verifier):
                 )
 
     @override
+    def _check_verification_material(
+        self, verification_material: bundle_pb.VerificationMaterial
+    ) -> None:
+        signing_chain = verification_material.x509_certificate_chain
+        if signing_chain is None or not signing_chain.certificates:
+            raise ValueError(
+                "The signature does not contain a certificate chain, so it "
+                "cannot be verified with a certificate. Use the verification "
+                "method that matches how the model was signed."
+            )
+
+    @override
     def _verify_bundle(
         self,
         bundle: bundle_pb.Bundle,

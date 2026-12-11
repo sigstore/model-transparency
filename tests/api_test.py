@@ -804,6 +804,94 @@ class TestTSASigning:
         rfc3161_client.decode_timestamp_response(timestamps[0].signed_timestamp)
 
 
+class TestVerifierDoesNotMatchSignature:
+    """A signature checked with the wrong verifier fails with a clear error."""
+
+    _KEYS = TESTDATA / "keys/certificate"
+
+    def _sign_with_key(self, model_path: Path, signature: Path) -> None:
+        signing.Config().use_elliptic_key_signer(
+            private_key=self._KEYS / "signing-key.pem"
+        ).sign(model_path, signature)
+
+    def _sign_with_certificate(self, model_path: Path, signature: Path) -> None:
+        signing.Config().use_certificate_signer(
+            private_key=self._KEYS / "signing-key.pem",
+            signing_certificate=self._KEYS / "signing-key-cert.pem",
+            certificate_chain=[self._KEYS / "int-ca-cert.pem"],
+        ).sign(model_path, signature)
+
+    def test_key_signature_with_certificate_verifier(self, tmp_path):
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_bytes(b"weights")
+        signature = tmp_path / "model.sig"
+        self._sign_with_key(model_path, signature)
+
+        verifier = verifying.Config().use_certificate_verifier(
+            certificate_chain=[self._KEYS / "ca-cert.pem"]
+        )
+        with pytest.raises(ValueError, match="does not contain a certificate"):
+            verifier.verify(model_path, signature)
+
+    def test_certificate_signature_with_key_verifier(self, tmp_path):
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_bytes(b"weights")
+        signature = tmp_path / "model.sig"
+        self._sign_with_certificate(model_path, signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=self._KEYS / "signing-key-pub.pem"
+        )
+        with pytest.raises(ValueError, match="does not contain a public key"):
+            verifier.verify(model_path, signature)
+
+    @pytest.mark.parametrize("sign_with_certificate", [False, True])
+    def test_key_or_certificate_signature_with_sigstore_verifier(
+        self, tmp_path, sign_with_certificate
+    ):
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_bytes(b"weights")
+        signature = tmp_path / "model.sig"
+        if sign_with_certificate:
+            self._sign_with_certificate(model_path, signature)
+        else:
+            self._sign_with_key(model_path, signature)
+
+        verifier = verifying.Config().use_sigstore_verifier(
+            identity="user@example.com",
+            oidc_issuer="https://example.com",
+            trust_config=Path(__file__).parent
+            / "_signing"
+            / "testdata"
+            / "custom_trust_config.json",
+        )
+        with pytest.raises(
+            ValueError, match="does not contain a Sigstore certificate"
+        ):
+            verifier.verify(model_path, signature)
+
+    def test_sigstore_signature_with_key_verifier(self):
+        model_path = TESTDATA / "v1.1.0-sigstore"
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=self._KEYS / "signing-key-pub.pem"
+        )
+        with pytest.raises(ValueError, match="does not contain a public key"):
+            verifier.verify(model_path, model_path / "model.sig")
+
+    def test_sigstore_signature_with_certificate_verifier(self):
+        model_path = TESTDATA / "v1.1.0-sigstore"
+
+        verifier = verifying.Config().use_certificate_verifier(
+            certificate_chain=[self._KEYS / "ca-cert.pem"]
+        )
+        with pytest.raises(ValueError, match="does not contain a certificate"):
+            verifier.verify(model_path, model_path / "model.sig")
+
+
 class TestIgnoreUnsignedFilesTraversal:
     def _sha256(self, path: Path) -> _hashing.Digest:
         hasher = memory.SHA256()
