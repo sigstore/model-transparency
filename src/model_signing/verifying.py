@@ -308,19 +308,20 @@ class Config:
         """Attempts to guess the hashing config from a manifest."""
         args = source_manifest.serialization_type
         method = args["method"]
+        ignore_paths = [pathlib.Path(p) for p in args.get("ignore_paths", [])]
         match method:
             case "files":
                 return hashing.Config().use_file_serialization(
                     hashing_algorithm=args["hash_type"],
                     allow_symlinks=args["allow_symlinks"],
-                    ignore_paths=args.get("ignore_paths", frozenset()),
+                    ignore_paths=ignore_paths,
                 )
             case "shards":
                 return hashing.Config().use_shard_serialization(
                     hashing_algorithm=args["hash_type"],
                     shard_size=args["shard_size"],
                     allow_symlinks=args["allow_symlinks"],
-                    ignore_paths=args.get("ignore_paths", frozenset()),
+                    ignore_paths=ignore_paths,
                 )
             case _:
                 raise ValueError("Cannot guess the hashing configuration")

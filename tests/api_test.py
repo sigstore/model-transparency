@@ -804,6 +804,47 @@ class TestTSASigning:
         rfc3161_client.decode_timestamp_response(timestamps[0].signed_timestamp)
 
 
+class TestRecordedIgnorePaths:
+    """Recorded ignore paths are portable between operating systems."""
+
+    @pytest.mark.parametrize("shard", [False, True])
+    def test_ignore_paths_are_recorded_relative_and_posix(
+        self, tmp_path, shard
+    ):
+        model_path = tmp_path / "model"
+        (model_path / "sub").mkdir(parents=True)
+        (model_path / "weights").write_bytes(b"weights")
+        (model_path / "sub" / "ignored").write_bytes(b"ignored")
+        signature = tmp_path / "model.sig"
+        keys = TESTDATA / "keys/certificate"
+
+        def new_hashing_config(paths: list[Path]) -> hashing.Config:
+            config = hashing.Config().set_ignored_paths(
+                paths=paths, ignore_git_paths=False
+            )
+            if shard:
+                config.use_shard_serialization()
+            return config
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=keys / "signing-key.pem"
+        ).set_hashing_config(
+            # The signature is outside the model directory, so it must not be
+            # recorded.
+            new_hashing_config([Path("sub") / "ignored", Path("../model.sig")])
+        ).sign(model_path, signature)
+
+        assert get_ignore_paths(signature) == ["sub/ignored"]
+
+        # The verifier is not told about the ignored file, so verification
+        # only passes if the recorded ignore path matches it.
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=keys / "signing-key-pub.pem"
+        ).set_hashing_config(new_hashing_config([])).verify(
+            model_path, signature
+        )
+
+
 class TestIgnoreUnsignedFilesTraversal:
     def _sha256(self, path: Path) -> _hashing.Digest:
         hasher = memory.SHA256()
@@ -1297,3 +1338,32 @@ class TestTamperedSignatureContent:
         )
         with pytest.raises(ValueError, match="Signature verification failed"):
             verifier.verify(model_path, signature)
+
+
+class TestGuessedHashingConfig:
+    """Verification without a hashing config guesses it from the signature."""
+
+    def test_verify_blake2_without_hashing_config(self, tmp_path):
+        """A BLAKE2 signature records "blake2b", which must be accepted."""
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").write_bytes(b"legit weights")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        signature = tmp_path / "model.sig"
+
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).set_hashing_config(
+            hashing.Config().use_file_serialization(hashing_algorithm="blake2")
+        ).sign(model, signature)
+
+        verifier = verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        )
+        verifier.verify(model, signature)
+
+        (model / "weights.bin").write_bytes(b"tampered weights")
+        with pytest.raises(ValueError, match="Hash mismatch"):
+            verifier.verify(model, signature)

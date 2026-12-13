@@ -316,7 +316,7 @@ class _FileSerialization(SerializationType):
         """
         self._hash_type = hash_type
         self._allow_symlinks = allow_symlinks
-        self._ignore_paths = [str(p) for p in ignore_paths]
+        self._ignore_paths = list(ignore_paths)
 
     @property
     @override
@@ -327,7 +327,9 @@ class _FileSerialization(SerializationType):
             "allow_symlinks": self._allow_symlinks,
         }
         if self._ignore_paths:
-            res["ignore_paths"] = self._ignore_paths
+            # Record with "/" like the resource names: str() would use "\\"
+            # on Windows, which does not match when verifying elsewhere.
+            res["ignore_paths"] = [p.as_posix() for p in self._ignore_paths]
         return res
 
     @classmethod
@@ -336,7 +338,7 @@ class _FileSerialization(SerializationType):
         return cls(
             args["hash_type"],
             args["allow_symlinks"],
-            args.get("ignore_paths", frozenset()),
+            [pathlib.Path(p) for p in args.get("ignore_paths", [])],
         )
 
     @override
@@ -371,7 +373,7 @@ class _ShardSerialization(SerializationType):
         self._hash_type = hash_type
         self._allow_symlinks = allow_symlinks
         self._shard_size = shard_size
-        self._ignore_paths = [str(p) for p in ignore_paths]
+        self._ignore_paths = list(ignore_paths)
 
     @property
     @override
@@ -383,7 +385,9 @@ class _ShardSerialization(SerializationType):
             "allow_symlinks": self._allow_symlinks,
         }
         if self._ignore_paths:
-            res["ignore_paths"] = self._ignore_paths
+            # Record with "/" like the resource names: str() would use "\\"
+            # on Windows, which does not match when verifying elsewhere.
+            res["ignore_paths"] = [p.as_posix() for p in self._ignore_paths]
         return res
 
     @classmethod
@@ -393,7 +397,7 @@ class _ShardSerialization(SerializationType):
             args["hash_type"],
             args["shard_size"],
             args["allow_symlinks"],
-            args.get("ignore_paths", frozenset()),
+            [pathlib.Path(p) for p in args.get("ignore_paths", [])],
         )
 
     @override
