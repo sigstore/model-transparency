@@ -351,6 +351,23 @@ class TestSerializer:
         diff = len(manifest1._item_to_digest) - len(manifest2._item_to_digest)
         assert diff == ignored_file_count
 
+    def test_constructor_ignore_paths_are_left_out(self, sample_model_folder):
+        ignore_path = test_support.get_first_directory(sample_model_folder)
+        relative_ignore_path = ignore_path.relative_to(sample_model_folder)
+        expected = file.Serializer(self._hasher_factory).serialize(
+            sample_model_folder, ignore_paths=[ignore_path]
+        )
+
+        serializer = file.Serializer(
+            self._hasher_factory, ignore_paths=[relative_ignore_path]
+        )
+        manifest = serializer.serialize(sample_model_folder)
+
+        assert manifest == expected
+        assert manifest.serialization_type["ignore_paths"] == [
+            str(relative_ignore_path)
+        ]
+
     def test_ignored_symlinks_rejects_empty_model(self, symlink_model_folder):
         symlink_path = symlink_model_folder / "symlink_file"
         serializer = file.Serializer(self._hasher_factory)

@@ -33,7 +33,7 @@ jobs:
       with:
         persist-credentials: false
     - name: Set up Hatch
-      uses: pypa/hatch@f647ed70d49adb885f53a27d1c7f5bdaeacf2c60 # install
+      uses: pypa/hatch@1c37a87f6963361f9d6829f5cf11ad717a0e1f87 # install
     - name: Build artifacts
       run: hatch build
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

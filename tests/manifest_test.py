@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import pathlib
+from typing import cast
 
 import pytest
 
@@ -140,6 +141,27 @@ class TestShardLevelManifest:
 
         assert manifest1 == manifest2
 
+    def test_new_item_path_with_colon(self):
+        """A shard name is parsed from the right, so the path keeps its ":"."""
+        digest = hashing.Digest("test", b"abcd")
+        name = "ckpt:step100.bin:0:4"
+
+        item = self._manifest_type.new_item(name, digest)
+
+        expected = manifest.ShardedFileManifestItem(
+            path=pathlib.PurePath("ckpt:step100.bin"),
+            digest=digest,
+            start=0,
+            end=4,
+        )
+        assert item.key == expected.key
+        descriptor = next(
+            manifest.Manifest(
+                "test_model", [item], self._manifest_type
+            ).resource_descriptors()
+        )
+        assert descriptor.identifier == name
+
     def test_same_path_different_shards_gives_different_manifest(self):
         path = pathlib.PurePath("file")
         digest = hashing.Digest("test_model", b"abcd")
@@ -231,3 +253,46 @@ class TestShardSerializationFromArgs:
     def test_invalid_shard_size_is_rejected(self, shard_size):
         with pytest.raises(ValueError, match="Invalid shard_size"):
             manifest.SerializationType.from_args(self._args(shard_size))
+
+
+# What a `pathlib.Path` is on Windows. `PureWindowsPath` lets the tests run on
+# any OS; the cast keeps the type that the serialization types expect.
+_WINDOWS_IGNORE_PATH = cast(
+    pathlib.Path, pathlib.PureWindowsPath("sub\\ignored")
+)
+
+
+class TestSerializationIgnorePaths:
+    """Ignore paths are recorded with `/`, whatever the signing OS."""
+
+    def test_file_serialization_records_posix_ignore_paths(self):
+        serialization = manifest._FileSerialization(
+            "sha256", ignore_paths=[_WINDOWS_IGNORE_PATH]
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored"]
+
+    def test_shard_serialization_records_posix_ignore_paths(self):
+        serialization = manifest._ShardSerialization(
+            "sha256", 42, ignore_paths=[_WINDOWS_IGNORE_PATH]
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored"]
+
+    def test_ignore_paths_read_from_signature_are_unchanged(self):
+        serialization = manifest.SerializationType.from_args(
+            {
+                "method": "files",
+                "hash_type": "sha256",
+                "allow_symlinks": False,
+                "ignore_paths": ["sub/ignored", "model.sig"],
+            }
+        )
+
+        params = serialization.serialization_parameters
+
+        assert params["ignore_paths"] == ["sub/ignored", "model.sig"]

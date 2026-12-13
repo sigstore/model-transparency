@@ -171,7 +171,9 @@ class Config:
 
     def _build_stream_hasher(
         self,
-        hashing_algorithm: Literal["sha256", "blake2", "blake3"] = "sha256",
+        hashing_algorithm: Literal[
+            "sha256", "blake2", "blake2b", "blake3"
+        ] = "sha256",
     ) -> hashing.StreamingHashEngine:
         """Builds a streaming hasher from a constant string.
 
@@ -184,7 +186,8 @@ class Config:
         match hashing_algorithm:
             case "sha256":
                 return memory.SHA256()
-            case "blake2":
+            # Signatures record BLAKE2 as "blake2b", its digest name.
+            case "blake2" | "blake2b":
                 return memory.BLAKE2()
             case "blake3":
                 return memory.BLAKE3()
@@ -290,8 +293,11 @@ class Config:
               setting max_workers to 1 may improve performance.
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
-              serialization would raise an error.
-            ignore_paths: Paths of files to ignore during serialization.
+              serialization would raise an error. `hash` applies this value,
+              replacing any earlier `set_allow_symlinks` setting. A later
+              `set_allow_symlinks` call replaces it again.
+            ignore_paths: Paths of files to ignore, relative to the model
+              directory. They are recorded in the signature as ignored.
 
         Returns:
             The new hashing configuration with the new serialization method.
@@ -304,6 +310,8 @@ class Config:
             allow_symlinks=allow_symlinks,
             ignore_paths=ignore_paths,
         )
+        # hash() reapplies this flag and would otherwise keep the default.
+        self._allow_symlinks = allow_symlinks
         return self
 
     def use_shard_serialization(
@@ -338,8 +346,11 @@ class Config:
               value for the current machine.
             allow_symlinks: Controls whether symbolic links are included. If a
               symlink is present but the flag is `False` (default) the
-              serialization would raise an error.
-            ignore_paths: Paths of files to ignore.
+              serialization would raise an error. `hash` applies this value,
+              replacing any earlier `set_allow_symlinks` setting. A later
+              `set_allow_symlinks` call replaces it again.
+            ignore_paths: Paths of files to ignore, relative to the model
+              directory. They are recorded in the signature as ignored.
 
         Returns:
             The new hashing configuration with the new serialization method.
@@ -361,6 +372,8 @@ class Config:
             allow_symlinks=allow_symlinks,
             ignore_paths=ignore_paths,
         )
+        # hash() reapplies this flag and would otherwise keep the default.
+        self._allow_symlinks = allow_symlinks
         return self
 
     def set_ignored_paths(
@@ -412,6 +425,10 @@ class Config:
         self._ignored_paths = newset
 
     def set_allow_symlinks(self, allow_symlinks: bool) -> Self:
-        """Set whether following symlinks is allowed."""
+        """Set whether following symlinks is allowed.
+
+        Replaces the value given to `use_file_serialization` or
+        `use_shard_serialization`. `hash` applies whichever was set last.
+        """
         self._allow_symlinks = allow_symlinks
         return self

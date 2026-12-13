@@ -220,10 +220,16 @@ class Verifier(sigstore_pb.Verifier):
             # Here, we patch over a bug in `pae` which mixed unicode `str` and
             # `bytes`. As a result, additional escape characters were added to
             # the material that got signed over.
-            self._public_key.verify(
-                envelope.signatures[0].sig,
-                sigstore_pb.pae_compat(envelope.payload),
-                ec.ECDSA(get_ec_key_hash(self._public_key)),
-            )
+            try:
+                self._public_key.verify(
+                    envelope.signatures[0].sig,
+                    sigstore_pb.pae_compat(envelope.payload),
+                    ec.ECDSA(get_ec_key_hash(self._public_key)),
+                )
+            except exceptions.InvalidSignature:
+                raise ValueError(
+                    "Signature verification failed: the signature does not "
+                    "match the signed content and the provided public key."
+                ) from None
 
         return envelope.payload_type, envelope.payload

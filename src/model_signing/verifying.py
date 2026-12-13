@@ -26,7 +26,7 @@ model_signing.verifying.Config().use_sigstore_verifier(
 The same verification configuration can be used to verify multiple models:
 
 ```python
-verifying_config = model_signing.signing.Config().use_elliptic_key_verifier(
+verifying_config = model_signing.verifying.Config().use_elliptic_key_verifier(
     public_key="key.pub"
 )
 
@@ -44,10 +44,108 @@ from typing import Self
 
 from model_signing import hashing
 from model_signing import manifest
+from model_signing._hashing import hashing as hashing_engine
 from model_signing._signing import sign_certificate as certificate
 from model_signing._signing import sign_ec_key as ec_key
 from model_signing._signing import sign_sigstore as sigstore
 from model_signing._signing import sign_sigstore_pb as sigstore_pb
+
+
+def _relative_path_from_identifier(
+    identifier: str, *, serialization_method: object
+) -> str:
+    """Map a manifest resource identifier to its model-relative file path.
+
+    File serialization stores the path itself. Shard serialization stores
+    ``path:start:end``. The offsets are the last two ``:``-separated fields,
+    so a file path may itself contain colons. One file split into several
+    shards therefore names that same path more than once.
+
+    Args:
+        identifier: Resource identifier from the signed manifest.
+        serialization_method: Serialization method recorded in the manifest.
+          Only ``"shards"`` uses the ``path:start:end`` form.
+
+    Returns:
+        The file path relative to the model root.
+
+    Raises:
+        ValueError: The serialization is sharded and ``identifier`` is not
+          ``path:start:end``.
+    """
+    if serialization_method != "shards":
+        return identifier
+
+    parts = identifier.rsplit(":", 2)
+    if len(parts) != 3:
+        raise ValueError(
+            "Invalid shard identifier: expected 'path:start:end', "
+            f"got {identifier!r}"
+        )
+    path, start_text, end_text = parts
+    try:
+        int(start_text)
+        int(end_text)
+    except ValueError:
+        raise ValueError(
+            "Invalid shard identifier: expected 'path:start:end', "
+            f"got {identifier!r}"
+        ) from None
+    return path
+
+
+def _signed_files_to_hash(
+    model_path: pathlib.Path, expected_manifest: manifest.Manifest
+) -> list[pathlib.Path]:
+    """Return each signed file once, joined onto ``model_path``.
+
+    Shard identifiers are mapped back to the file they slice, and each file
+    is listed once rather than once per shard.
+
+    Only the parent of each file is resolved. A signed file symlink that
+    points outside the model root (allowed by ``allow_symlinks``) still
+    verifies, while a ``..`` component or an escaping directory is rejected.
+
+    Args:
+        model_path: Model root directory.
+        expected_manifest: Manifest recovered from the signature.
+
+    Returns:
+        Unique file paths inside the model, in manifest order.
+
+    Raises:
+        ValueError: A signed path escapes the model directory, or a shard
+          identifier cannot be parsed.
+    """
+    method: object = expected_manifest.serialization_type.get("method")
+    resolved_root = model_path.resolve()
+    files_to_hash: dict[pathlib.Path, None] = {}
+    for rd in expected_manifest.resource_descriptors():
+        relative = _relative_path_from_identifier(
+            rd.identifier, serialization_method=method
+        )
+        file_to_hash = model_path / relative
+        # Resolve only the parent so a signed file symlink pointing outside
+        # the root (allowed by allow_symlinks) still verifies, while a ".."
+        # name or an escaping directory is rejected. A single-file model is
+        # signed under the name ".", which joins back to the model path itself.
+        try:
+            if file_to_hash.name in ("", ".", ".."):
+                raise ValueError
+            if file_to_hash != model_path:
+                file_to_hash.parent.resolve().relative_to(resolved_root)
+        except ValueError:
+            raise ValueError(
+                "Signed manifest references a path outside the model "
+                f"directory: {rd.identifier}"
+            ) from None
+        files_to_hash.setdefault(file_to_hash, None)
+    return list(files_to_hash)
+
+
+def _format_digest(digest: hashing_engine.Digest) -> str:
+    """Formats a digest for an error message, as `algorithm:hex`."""
+    return f"{digest.algorithm}:{digest.digest_hex}"
 
 
 class Config:
@@ -85,6 +183,10 @@ class Config:
         if self._verifier is None:
             raise ValueError("Attempting to verify with no configured verifier")
 
+        # hashing.PathLike includes str. Joining with `/` raises TypeError
+        # when model_path is a bare str and ignore_unsigned_files is set.
+        model_path = pathlib.Path(model_path)
+
         if self._uses_sigstore:
             signature = sigstore.Signature.read(pathlib.Path(signature_path))
         else:
@@ -118,10 +220,7 @@ class Config:
             )
 
         if self._ignore_unsigned_files:
-            files_to_hash = [
-                model_path / rd.identifier
-                for rd in expected_manifest.resource_descriptors()
-            ]
+            files_to_hash = _signed_files_to_hash(model_path, expected_manifest)
         else:
             files_to_hash = None
 
@@ -133,7 +232,7 @@ class Config:
             diff_message = self._get_manifest_diff(
                 actual_manifest, expected_manifest
             )
-            raise ValueError(f"Signature mismatch: {diff_message}")
+            raise ValueError(f"Signature mismatch: {'; '.join(diff_message)}")
 
     def _get_manifest_diff(self, actual, expected) -> list[str]:
         diffs = []
@@ -165,11 +264,13 @@ class Config:
 
         common_files = set(actual_hashes.keys()) & set(expected_hashes.keys())
         for identifier in sorted(common_files):
-            if actual_hashes[identifier] != expected_hashes[identifier]:
+            expected_digest = expected_hashes[identifier]
+            actual_digest = actual_hashes[identifier]
+            if actual_digest != expected_digest:
                 diffs.append(
                     f"Hash mismatch for '{identifier}': "
-                    f"Expected '{expected_hashes[identifier]}', "
-                    f"Actual '{actual_hashes[identifier]}'"
+                    f"Expected '{_format_digest(expected_digest)}', "
+                    f"Actual '{_format_digest(actual_digest)}'"
                 )
         return diffs
 
@@ -207,19 +308,20 @@ class Config:
         """Attempts to guess the hashing config from a manifest."""
         args = source_manifest.serialization_type
         method = args["method"]
+        ignore_paths = [pathlib.Path(p) for p in args.get("ignore_paths", [])]
         match method:
             case "files":
                 return hashing.Config().use_file_serialization(
                     hashing_algorithm=args["hash_type"],
                     allow_symlinks=args["allow_symlinks"],
-                    ignore_paths=args.get("ignore_paths", frozenset()),
+                    ignore_paths=ignore_paths,
                 )
             case "shards":
                 return hashing.Config().use_shard_serialization(
                     hashing_algorithm=args["hash_type"],
                     shard_size=args["shard_size"],
                     allow_symlinks=args["allow_symlinks"],
-                    ignore_paths=args.get("ignore_paths", frozenset()),
+                    ignore_paths=ignore_paths,
                 )
             case _:
                 raise ValueError("Cannot guess the hashing configuration")

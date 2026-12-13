@@ -68,9 +68,6 @@ def _issue_chain(
     leaf_name = x509.Name([
         x509.NameAttribute(oid.NameOID.COMMON_NAME, "demo-signer"),
     ])
-    san = x509.SubjectAlternativeName(
-        [x509.UniformResourceIdentifier(u) for u in san_uris]
-    )
     builder = (
         x509.CertificateBuilder()
         .subject_name(leaf_name)
@@ -99,6 +96,9 @@ def _issue_chain(
         )
     )
     if san_uris:
+        san = x509.SubjectAlternativeName(
+            [x509.UniformResourceIdentifier(u) for u in san_uris]
+        )
         builder = builder.add_extension(san, critical=False)
     leaf_cert = builder.sign(private_key=ca_key, algorithm=hashes.SHA256())
 

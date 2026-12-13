@@ -164,6 +164,27 @@ _allow_symlinks_option = click.option(
     help="Whether to allow following symlinks when signing or verifying files.",
 )
 
+# Decorator for the deprecated option to allow symlinks when signing
+_sign_allow_symlinks_option = click.option(
+    "--allow-symlinks",
+    is_flag=True,
+    help=(
+        "[DEPRECATED] Allow following symlinks when signing files. This"
+        " option will be removed in a future release."
+    ),
+)
+
+
+def _warn_deprecated_sign_allow_symlinks(allow_symlinks: bool) -> None:
+    """Warns when the deprecated --allow-symlinks flag is used to sign."""
+    if allow_symlinks:
+        click.echo(
+            "Warning: --allow-symlinks is deprecated for signing and will be"
+            " removed in a future release.",
+            err=True,
+        )
+
+
 # Decorator for the commonly used option to set a TSA URL for PKI signing
 _tsa_url_option = click.option(
     "--tsa-url",
@@ -257,6 +278,7 @@ class _PKICmdGroup(click.Group):
     default="INFO",
     show_default=True,
     metavar="LEVEL",
+    envvar="MODEL_SIGNING_LOG_LEVEL",
     help="Set the logging level. This can also be set via the "
     "MODEL_SIGNING_LOG_LEVEL env var.",
 )
@@ -291,11 +313,20 @@ def main(log_level: str) -> None:
 
 @main.command(name="digest")
 @_model_path_argument
+@click.option(
+    "--signature",
+    type=pathlib.Path,
+    metavar="SIGNATURE_PATH",
+    default=pathlib.Path("model.sig"),
+    help="Signature file to leave out, as when signing. Defaults to "
+    "`model.sig`.",
+)
 @_ignore_paths_option
 @_ignore_git_paths_option
 @_allow_symlinks_option
 def _digest(
     model_path: pathlib.Path,
+    signature: pathlib.Path,
     ignore_paths: Iterable[pathlib.Path],
     ignore_git_paths: bool,
     allow_symlinks: bool,
@@ -307,13 +338,16 @@ def _digest(
 
     By default, git-related files are ignored (same behavior as the sign
     command). Use --no-ignore-git-paths to include them. To ignore other
-    files from the directory serialization, use --ignore-paths.
+    files from the directory serialization, use --ignore-paths. The signature
+    file (`--signature`) is left out too, as when signing.
     """
     from model_signing._hashing import memory
 
     try:
         # First, generate the manifest of the model directory
-        ignored = _resolve_ignore_paths(model_path, list(ignore_paths))
+        ignored = _resolve_ignore_paths(
+            model_path, list(ignore_paths) + [signature]
+        )
         manifest = (
             model_signing.hashing.Config()
             .set_ignored_paths(paths=ignored, ignore_git_paths=ignore_git_paths)
@@ -353,7 +387,7 @@ def _sign() -> None:
 @_model_path_argument
 @_ignore_paths_option
 @_ignore_git_paths_option
-@_allow_symlinks_option
+@_sign_allow_symlinks_option
 @_write_signature_option
 @_sigstore_staging_option
 @_trust_config_option
@@ -436,6 +470,7 @@ def _sign_sigstore(
     trust model for most use cases but may not be suitable for custom or
     highly regulated environments.
     """
+    _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     with tracer.start_as_current_span("Sign") as span:
         span.set_attribute("sigstore.sign_method", "sigstore")
         span.set_attribute("sigstore.model_path", str(model_path))
@@ -474,7 +509,7 @@ def _sign_sigstore(
 @_model_path_argument
 @_ignore_paths_option
 @_ignore_git_paths_option
-@_allow_symlinks_option
+@_sign_allow_symlinks_option
 @_write_signature_option
 @_private_key_option
 @_tsa_url_option
@@ -507,6 +542,7 @@ def _sign_private_key(
     signer, outside of pairing the keys. Also note that we don't offer key
     management protocols.
     """
+    _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     try:
         ignored = _resolve_ignore_paths(
             model_path, list(ignore_paths) + [signature]
@@ -529,7 +565,7 @@ def _sign_private_key(
 @_model_path_argument
 @_ignore_paths_option
 @_ignore_git_paths_option
-@_allow_symlinks_option
+@_sign_allow_symlinks_option
 @_write_signature_option
 @_pkcs11_uri_option
 @_module_paths_option
@@ -560,6 +596,7 @@ def _sign_pkcs11_key(
     signer, outside of pairing the keys. Also note that we don't offer key
     management protocols.
     """
+    _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     try:
         ignored = _resolve_ignore_paths(
             model_path, list(ignore_paths) + [signature]
@@ -582,7 +619,7 @@ def _sign_pkcs11_key(
 @_model_path_argument
 @_ignore_paths_option
 @_ignore_git_paths_option
-@_allow_symlinks_option
+@_sign_allow_symlinks_option
 @_write_signature_option
 @_private_key_option
 @_signing_certificate_option
@@ -615,6 +652,7 @@ def _sign_certificate(
 
     Note that we don't offer certificate and key management protocols.
     """
+    _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     try:
         ignored = _resolve_ignore_paths(
             model_path, list(ignore_paths) + [signature]
@@ -640,7 +678,7 @@ def _sign_certificate(
 @_model_path_argument
 @_ignore_paths_option
 @_ignore_git_paths_option
-@_allow_symlinks_option
+@_sign_allow_symlinks_option
 @_write_signature_option
 @_pkcs11_uri_option
 @_signing_certificate_option
@@ -679,6 +717,7 @@ def _sign_pkcs11_certificate(
 
     Note that we don't offer certificate and key management protocols.
     """
+    _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     try:
         ignored = _resolve_ignore_paths(
             model_path, list(ignore_paths) + [signature]
