@@ -91,7 +91,7 @@ jobs:
 
       - name: Build minimal image
         id: build_minimal_image
-        uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+        uses: redhat-actions/buildah-build@fe349219661724c38ee6c7c550cf888f5516b32e # v3.2.0
         with:
           containerfiles: |
             ./Containerfile
@@ -110,7 +110,7 @@ jobs:
           tags: type=sha,format=long,type=ref,event=branch
 
       - name: Push minimal image to GHCR
-        uses: redhat-actions/push-to-registry@94ade333c38ecc0e60e94785125d9a52ca423b37 # v3.0.0
+        uses: redhat-actions/push-to-registry@8574edeb4472e7345a0730cd12948183718000d3 # v3.0.1
         id: push_minimal
         with:
           image: ${{ steps.build_minimal_image.outputs.image }}
@@ -126,7 +126,7 @@ jobs:
 
       - name: Build full image
         id: build_full_image
-        uses: redhat-actions/buildah-build@719e3c40d8af9790c23eca13f7daa339f2867034 # v3.1.0
+        uses: redhat-actions/buildah-build@fe349219661724c38ee6c7c550cf888f5516b32e # v3.2.0
         with:
           containerfiles: |
             ./Containerfile
@@ -145,7 +145,7 @@ jobs:
           tags: type=sha,format=long,type=ref,event=branch
 
       - name: Push full image to GHCR
-        uses: redhat-actions/push-to-registry@94ade333c38ecc0e60e94785125d9a52ca423b37 # v3.0.0
+        uses: redhat-actions/push-to-registry@8574edeb4472e7345a0730cd12948183718000d3 # v3.0.1
         id: push_full
         with:
           image: ${{ steps.build_full_image.outputs.image }}
