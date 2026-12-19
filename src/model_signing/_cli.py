@@ -90,7 +90,11 @@ _ignore_git_paths_option = click.option(
     type=bool,
     default=True,
     show_default=True,
-    help="Ignore git-related files when signing or verifying.",
+    help=(
+        "Ignore git-related files when signing or verifying. When verifying, "
+        "--no-ignore-git-paths also includes git-related files that the "
+        "signature recorded as ignored."
+    ),
 )
 
 # Decorator for the commonly used option to ignore all unsigned files
