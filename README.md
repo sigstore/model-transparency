@@ -106,6 +106,23 @@ signature:
 
 By default, the code also ignores git related paths.
 
+Models downloaded into the Hugging Face cache (for example with
+`hf download` without `--local-dir`) cannot be signed in place: every file in
+the cache's `snapshots/<revision>/` directory is a symlink into `blobs/`, and
+following symlinks when signing (`--allow-symlinks`) is deprecated and will be
+removed in a future release (see
+[#666](https://github.com/sigstore/model-transparency/issues/666)). Download
+the model into a plain directory instead, and ignore the download metadata
+that `hf` keeps in it:
+
+```bash
+[...]$ hf download bert-base-uncased --local-dir bert-base-uncased
+[...]$ model_signing sign bert-base-uncased --ignore-paths bert-base-uncased/.cache
+```
+
+A model that is already in the cache can be copied out with the symlinks
+resolved, for example with `cp -rL <snapshot> <model-dir>`.
+
 The simplest example of the CLI is to sign a model using Sigstore:
 
 ```bash
