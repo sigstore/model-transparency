@@ -51,6 +51,7 @@ All versions prior to 1.0.0 are untracked.
 ### Removed
 - Removed Python 3.9 support due to it reaching EOL 2025-10-31 (https://devguide.python.org/versions/)
 - Removed Python 3.10 support due to it reaching EOL in October 2026 (https://devguide.python.org/versions/) ([#602](https://github.com/sigstore/model-transparency/issues/602))
+- Fixed `Pkcs11URI` percent-encoding non-ASCII text set with `pctencode=True` or the `*_unencoded` setters one character at a time instead of as UTF-8, and failing to set a binary `id` with `add_path_attribute_unencoded()`. ([#749](https://github.com/sigstore/model-transparency/issues/749))
 
 ## [1.1.1] - 2025-10-10
 
