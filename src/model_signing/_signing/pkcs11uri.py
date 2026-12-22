@@ -113,7 +113,9 @@ class Pkcs11URI:
         pctencode: bool = False,
     ) -> None:
         if pctencode:
-            value = escape(value, is_path)
+            # Text is percent-encoded as UTF-8 (RFC 7512), so escape its
+            # UTF-8 bytes rather than its characters.
+            value = escape(value.encode("utf-8").decode("latin-1"), is_path)
         """Set an attribute in the given dictionary."""
         # RFC7512 section 2.3: only 'id' may contain non-textual data
         # However, URI on page 15 shows a token with 'acute:%20>>%C3%A1<<' in
@@ -144,7 +146,7 @@ class Pkcs11URI:
 
     def set_path_attribute_unencoded(self, name: str, value: bytes) -> None:
         """Set an unencoded path attribute as bytes."""
-        self.set_path_attribute(name, value.decode("utf-8"), True)
+        self.set_path_attribute(name, escape(value.decode("latin-1"), True))
 
     def add_path_attribute(
         self, name: str, value: str, pctencode: bool = False
@@ -182,7 +184,7 @@ class Pkcs11URI:
 
     def set_query_attribute_unencoded(self, name: str, value: bytes) -> None:
         """Set an unencoded query attribute as bytes."""
-        self.set_query_attribute(name, value.decode("utf-8"), True)
+        self.set_query_attribute(name, escape(value.decode("latin-1"), False))
 
     def add_query_attribute(
         self, name: str, value: str, pctencode: bool = False
