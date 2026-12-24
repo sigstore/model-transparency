@@ -20,6 +20,8 @@ files. If the golden tests are failing, regenerate the golden files with
   hatch test --update_goldens
 """
 
+import hashlib
+import json
 import pathlib
 
 from google.protobuf import json_format
@@ -162,3 +164,94 @@ class TestPayload:
         payload = signing.Payload(manifest)
 
         payload.statement.validate()
+
+
+class _UnsignedVerifier(signing.Verifier):
+    """Verifier which takes the payload as is, to test how it is parsed."""
+
+    def _verify_signed_content(self, signature):
+        return "application/vnd.in-toto+json", signature
+
+
+class TestDuplicatesInPayload:
+    """A payload must not say two different things about the same resource."""
+
+    def _digest(self, content: bytes) -> str:
+        return hashlib.sha256(content).hexdigest()
+
+    def _payload(self, names: list[str], method: str = "files") -> str:
+        digests = [self._digest(str(i).encode()) for i in range(len(names))]
+        serialization = {
+            "method": method,
+            "hash_type": "sha256",
+            "allow_symlinks": False,
+        }
+        if method == "shards":
+            serialization["shard_size"] = 8
+        root = self._digest(b"".join(bytes.fromhex(d) for d in digests))
+        return json.dumps(
+            {
+                "_type": "https://in-toto.io/Statement/v1",
+                "subject": [{"name": "model", "digest": {"sha256": root}}],
+                "predicateType": "https://model_signing/signature/v1.0",
+                "predicate": {
+                    "serialization": serialization,
+                    "resources": [
+                        {"name": n, "algorithm": "sha256", "digest": d}
+                        for n, d in zip(names, digests, strict=True)
+                    ],
+                },
+            }
+        )
+
+    @pytest.mark.parametrize(
+        "method, names",
+        [
+            ("files", ["a", "b"]),
+            ("files", ["a", "A"]),
+            ("shards", ["a:0:8", "a:8:16"]),
+        ],
+    )
+    def test_distinct_resources(self, method, names):
+        manifest = _UnsignedVerifier().verify(self._payload(names, method))
+        identifiers = {
+            descriptor.identifier
+            for descriptor in manifest.resource_descriptors()
+        }
+        assert identifiers == set(names)
+
+    @pytest.mark.parametrize(
+        "method, names",
+        [
+            ("files", ["a", "a"]),
+            ("files", ["d/a", "b", "d//a"]),
+            ("files", ["a", "./a"]),
+            ("shards", ["a:0:8", "a:0:8"]),
+            ("shards", ["a:0:8", "a:00:8"]),
+        ],
+    )
+    def test_duplicate_resource(self, method, names):
+        with pytest.raises(ValueError, match="Duplicate resource"):
+            _UnsignedVerifier().verify(self._payload(names, method))
+
+    def test_duplicate_resource_compat(self):
+        subjects = [
+            {"name": "a", "digest": {"sha256": self._digest(content)}}
+            for content in (b"0", b"1")
+        ]
+        payload = {
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": subjects,
+            "predicateType": "https://model_signing/Digests/v0.1",
+        }
+        with pytest.raises(ValueError, match="Duplicate resource"):
+            _UnsignedVerifier().verify(json.dumps(payload))
+
+    @pytest.mark.parametrize(
+        "key", ["_type", "subject", "resources", "digest", "allow_symlinks"]
+    )
+    def test_duplicate_json_key(self, key):
+        payload = self._payload(["a"])
+        duplicated = payload.replace(f'"{key}": ', f'"{key}": null, "{key}": ')
+        with pytest.raises(ValueError, match=f"Duplicate key.*'{key}'"):
+            _UnsignedVerifier().verify(duplicated)
