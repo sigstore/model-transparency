@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509 import oid
+from cryptography.x509 import verification
 import pytest
 from sigstore_models.bundle import v1 as bundle_pb
 from sigstore_models.common import v1 as common_pb
@@ -648,3 +649,143 @@ class TestCertificateValidity:
         )
         with pytest.raises(Exception):
             verifier._verify_certificates(_material(leaf))
+
+    def test_verify_certificates_accepts_expired_chain_at_historical_time(
+        self, tmp_path
+    ):
+        """An expired chain verifies when verification_time falls in window."""
+        root, leaf, _, _ = _mint_with_validity(*self._EXPIRED, *self._EXPIRED)
+        _write_pem(tmp_path / "root.pem", root)
+        verifier = certificate.Verifier(
+            certificate_chain_paths=[tmp_path / "root.pem"]
+        )
+        historical_time = self._EXPIRED[0] + datetime.timedelta(days=30)
+        public_key = verifier._verify_certificates(
+            _material(leaf), verification_time=historical_time
+        )
+        assert isinstance(public_key, ec.EllipticCurvePublicKey)
+
+
+class TestCertificateChainConstraints:
+    """CA constraint checks during certificate chain verification."""
+
+    @staticmethod
+    def _build_chain(
+        inter_ca: bool, inter_key_cert_sign: bool | None
+    ) -> tuple[x509.Certificate, x509.Certificate, x509.Certificate]:
+        now = datetime.datetime.now(datetime.UTC)
+        root_key = ec.generate_private_key(ec.SECP256R1())
+        root = (
+            x509.CertificateBuilder()
+            .subject_name(_name("test-root"))
+            .issuer_name(_name("test-root"))
+            .public_key(root_key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(
+                x509.BasicConstraints(ca=True, path_length=None), critical=True
+            )
+            .sign(root_key, hashes.SHA256())
+        )
+
+        inter_key = ec.generate_private_key(ec.SECP256R1())
+        inter_builder = (
+            x509.CertificateBuilder()
+            .subject_name(_name("test-intermediate"))
+            .issuer_name(root.subject)
+            .public_key(inter_key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(
+                x509.BasicConstraints(ca=inter_ca, path_length=None),
+                critical=True,
+            )
+        )
+        if inter_key_cert_sign is not None:
+            inter_builder = inter_builder.add_extension(
+                x509.KeyUsage(
+                    digital_signature=True,
+                    content_commitment=False,
+                    key_encipherment=False,
+                    data_encipherment=False,
+                    key_agreement=False,
+                    key_cert_sign=inter_key_cert_sign,
+                    crl_sign=False,
+                    encipher_only=False,
+                    decipher_only=False,
+                ),
+                critical=True,
+            )
+        inter = inter_builder.sign(root_key, hashes.SHA256())
+
+        leaf_key = ec.generate_private_key(ec.SECP256R1())
+        leaf = (
+            x509.CertificateBuilder()
+            .subject_name(_name("test-leaf"))
+            .issuer_name(inter.subject)
+            .public_key(leaf_key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=30))
+            .add_extension(
+                x509.KeyUsage(
+                    digital_signature=True,
+                    content_commitment=False,
+                    key_encipherment=False,
+                    data_encipherment=False,
+                    key_agreement=False,
+                    key_cert_sign=False,
+                    crl_sign=False,
+                    encipher_only=False,
+                    decipher_only=False,
+                ),
+                critical=True,
+            )
+            .add_extension(
+                x509.ExtendedKeyUsage([oid.ExtendedKeyUsageOID.CODE_SIGNING]),
+                critical=False,
+            )
+            .sign(inter_key, hashes.SHA256())
+        )
+        return root, inter, leaf
+
+    @staticmethod
+    def _chain_material(
+        leaf: x509.Certificate, inter: x509.Certificate
+    ) -> bundle_pb.VerificationMaterial:
+        certs = [
+            common_pb.X509Certificate(
+                raw_bytes=base64.b64encode(
+                    cert.public_bytes(serialization.Encoding.DER)
+                )
+            )
+            for cert in (leaf, inter)
+        ]
+        return bundle_pb.VerificationMaterial(
+            x509_certificate_chain=common_pb.X509CertificateChain(
+                certificates=certs
+            ),
+            tlog_entries=[],
+        )
+
+    def test_rejects_non_ca_intermediate(self, tmp_path):
+        """Intermediate certificates without BasicConstraints(ca=True) fail."""
+        root, inter, leaf = self._build_chain(
+            inter_ca=False, inter_key_cert_sign=None
+        )
+        verifier = _verifier(root, tmp_path)
+        with pytest.raises(
+            verification.VerificationError, match="basicConstraints"
+        ):
+            verifier._verify_certificates(self._chain_material(leaf, inter))
+
+    def test_rejects_ca_with_key_usage_missing_key_cert_sign(self, tmp_path):
+        """CA certificates declaring KeyUsage without keyCertSign fail."""
+        root, inter, leaf = self._build_chain(
+            inter_ca=True, inter_key_cert_sign=False
+        )
+        verifier = _verifier(root, tmp_path)
+        with pytest.raises(verification.VerificationError, match="keyCertSign"):
+            verifier._verify_certificates(self._chain_material(leaf, inter))
