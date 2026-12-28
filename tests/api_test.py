@@ -906,6 +906,43 @@ class TestIgnoreUnsignedFilesTraversal:
             public_key=public_key
         ).set_ignore_unsigned_files(True).verify(model, signature)
 
+    def _sign_with_git_file(self, tmp_path):
+        model = tmp_path / "model"
+        model.mkdir()
+        (model / "weights.bin").write_bytes(b"legit weights")
+        (model / ".gitattributes").write_text("*.bin filter=lfs\n")
+
+        private_key = Path(TESTDATA / "keys/certificate/signing-key.pem")
+        signature = tmp_path / "model.sig"
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key
+        ).sign(model, signature)
+        return model, signature
+
+    def _verify(self, model, signature, *, ignore_git_paths):
+        public_key = Path(TESTDATA / "keys/certificate/signing-key-pub.pem")
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).set_hashing_config(
+            hashing.Config().set_ignored_paths(
+                paths=[], ignore_git_paths=ignore_git_paths
+            )
+        ).verify(model, signature)
+
+    def test_verify_ignores_git_paths_by_default(self, tmp_path):
+        model, signature = self._sign_with_git_file(tmp_path)
+        (model / ".gitattributes").write_text("*.bin filter=evil\n")
+
+        self._verify(model, signature, ignore_git_paths=True)
+
+    def test_verify_without_ignoring_git_paths_is_stricter(self, tmp_path):
+        # Issue #743: the signature records git paths as ignored, and that
+        # used to override the verifier's request to include them.
+        model, signature = self._sign_with_git_file(tmp_path)
+
+        with pytest.raises(ValueError, match="Signature mismatch"):
+            self._verify(model, signature, ignore_git_paths=False)
+
     def test_verify_accepts_single_file_model(self, tmp_path):
         # A single-file model is signed under the name ".", which must resolve
         # to the model file itself rather than be rejected as outside it.

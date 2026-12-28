@@ -92,6 +92,11 @@ def hash(model_path: PathLike) -> manifest.Manifest:
     return Config().hash(model_path)
 
 
+# Git related paths that are ignored by default.
+_GIT_PATHS = (".git/", ".gitattributes", ".github/", ".gitignore")
+_GIT_PATH_SET = frozenset(pathlib.Path(p) for p in _GIT_PATHS)
+
+
 class Config:
     """Configuration to use when hashing models.
 
@@ -149,17 +154,7 @@ class Config:
             ignored_paths.append(full)
 
         if self._ignore_git_paths:
-            ignored_paths.extend(
-                [
-                    model_path / p
-                    for p in [
-                        ".git/",
-                        ".gitattributes",
-                        ".github/",
-                        ".gitignore",
-                    ]
-                ]
-            )
+            ignored_paths.extend(model_path / p for p in _GIT_PATHS)
 
         self._serializer.set_allow_symlinks(self._allow_symlinks)
 
@@ -410,12 +405,18 @@ class Config:
         Args:
             model_path: The path to the model
             paths: Additional paths to ignore. All path must be relative to
-                   the model directory.
+                   the model directory. Git related paths are skipped if this
+                   configuration was set to not ignore them.
         """
         newset = set(self._ignored_paths)
         model_path = pathlib.Path(model_path)
         for p in paths:
             candidate = pathlib.Path(p)
+            # A configuration that keeps git related paths in the signature
+            # must not have them ignored again by a signature that recorded
+            # them as ignored (issue #743).
+            if not self._ignore_git_paths and candidate in _GIT_PATH_SET:
+                continue
             full = model_path / candidate
             try:
                 full.relative_to(model_path)
