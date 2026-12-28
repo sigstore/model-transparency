@@ -21,6 +21,28 @@ def test_set_ignored_paths_relative_to_model(tmp_path, monkeypatch):
     assert "keep.txt" in identifiers
 
 
+@pytest.mark.parametrize("add", [False, True])
+def test_absolute_ignored_path_with_relative_model_path(
+    tmp_path, monkeypatch, add
+):
+    """An absolute ignored path applies whether model_path is relative."""
+    model = tmp_path / "model"
+    model.mkdir()
+    (model / "ignored.txt").write_text("skip")
+    (model / "keep.txt").write_text("keep")
+    monkeypatch.chdir(tmp_path)
+
+    cfg = hashing.Config()
+    if add:
+        cfg.add_ignored_paths(model_path="model", paths=[model / "ignored.txt"])
+    else:
+        cfg.set_ignored_paths(paths=[model / "ignored.txt"])
+
+    manifest = cfg.hash("model")
+    identifiers = {rd.identifier for rd in manifest.resource_descriptors()}
+    assert identifiers == {"keep.txt"}
+
+
 def test_blake3_shard_serialization_equals_file_serialization(tmp_path):
     """Test that blake3 shard produces the same hash as file serialization.
 
