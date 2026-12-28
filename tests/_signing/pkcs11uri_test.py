@@ -17,10 +17,13 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import types
+import urllib.parse
 
 import pytest
 
 import model_signing
+from model_signing._signing import pkcs11uri
 from model_signing._signing.pkcs11uri import Pkcs11URI
 from model_signing._signing.pkcs11uri import escape
 
@@ -242,6 +245,73 @@ class TestPkcs11URI:
 
             if input["format"]:
                 assert input["uri"] == uri.format()
+
+    def test_utf8_text_attributes(self) -> None:
+        uri = Pkcs11URI()
+        uri.parse(
+            "pkcs11:token=T%C3%B6k%E2%82%ACn;object=cl%C3%A9?pin-value=p%C3%AFn"
+        )
+
+        assert uri.get_keyid_and_label() == (None, "cl\u00e9")
+        assert uri.get_pin() == "p\u00efn"
+
+    def test_invalid_utf8_text_attribute(self) -> None:
+        uri = Pkcs11URI()
+        uri.parse("pkcs11:object=%FF")
+
+        with pytest.raises(ValueError, match="not valid UTF-8"):
+            uri.get_keyid_and_label()
+
+    @pytest.mark.parametrize("label", ["token", "T\u00f6k\u20acn"])
+    def test_open_session_matches_token_label(self, label: str) -> None:
+        # Token labels are blank padded to 32 bytes, so a non-ASCII label
+        # has fewer than 32 characters once decoded.
+        padded = label + " " * (32 - len(label.encode("utf-8")))
+
+        class FakeLib:
+            def getTokenInfo(self, slot):
+                return types.SimpleNamespace(label=padded)
+
+            def openSession(self, slot):
+                return "session"
+
+        uri = Pkcs11URI()
+        uri.parse(f"pkcs11:token={urllib.parse.quote(label)}")
+        token_label = uri.get_attribute_text(uri.path_attributes, "token")
+
+        assert uri.open_session(FakeLib(), 0, None, token_label) == "session"
+        with pytest.raises(ValueError, match="is not called"):
+            uri.open_session(FakeLib(), 0, None, "other")
+
+    def test_login_finds_token_with_non_ascii_label(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        label = "T\u00f6k\u20acn"
+        padded = label + " " * (32 - len(label.encode("utf-8")))
+
+        class FakeLib:
+            def load(self, pkcs11dll_filename):
+                return self
+
+            def getSlotList(self):
+                return [3]
+
+            def getTokenInfo(self, slot):
+                return types.SimpleNamespace(label=padded)
+
+            def openSession(self, slot):
+                return f"session-{slot}"
+
+        monkeypatch.setattr(pkcs11uri.PyKCS11, "PyKCS11Lib", FakeLib)
+        uri = Pkcs11URI()
+        uri.parse("pkcs11:token=T%C3%B6k%E2%82%ACn")
+        monkeypatch.setattr(
+            uri, "get_login_parameters", lambda: (None, "module", -1)
+        )
+
+        session, _ = uri.login()
+
+        assert session == "session-3"
 
     def test_get_module(self) -> None:
         uri = Pkcs11URI()

@@ -73,6 +73,16 @@ def escape(s: str, is_path: bool) -> str:
     return res
 
 
+def _token_label_matches(label: str, token_label: str) -> bool:
+    """Check whether a token's label is the given label.
+
+    Token labels are padded with blanks to 32 bytes, not 32 characters, so a
+    label with non-ASCII characters has fewer than 32 characters. Compare
+    without the padding instead of padding `token_label` to 32 characters.
+    """
+    return label.rstrip(" ") == token_label
+
+
 class Pkcs11URI:
     def __init__(self):
         self.reset()
@@ -95,6 +105,25 @@ class Pkcs11URI:
         for c in attr_map[name]:
             vb += ord(c).to_bytes(length=1, byteorder="big")
         return vb
+
+    def get_attribute_text(
+        self, attr_map: dict[str, str], name: str
+    ) -> str | None:
+        """Get the value of an attribute as text.
+
+        Attribute values are stored as one character per byte. Text values
+        such as labels and PINs are UTF-8 encoded in the URI (RFC 7512), so
+        they are decoded here to match the strings returned by the token.
+        """
+        vb = self.get_attribute_bytes(attr_map, name)
+        if vb is None:
+            return None
+        try:
+            return vb.decode("utf-8")
+        except UnicodeDecodeError as err:
+            raise ValueError(
+                f"Value of attribute '{name}' is not valid UTF-8"
+            ) from err
 
     def get_path_attribute_bytes(self, name: str) -> bytes | None:
         """Get a path attribute as <bytes>."""
@@ -244,7 +273,7 @@ class Pkcs11URI:
 
     def get_pin(self) -> str:
         """Get the PIN to access an object for example."""
-        v = self.query_attributes.get("pin-value")
+        v = self.get_attribute_text(self.query_attributes, "pin-value")
         if v is not None:
             return v
 
@@ -399,7 +428,7 @@ class Pkcs11URI:
     def get_keyid_and_label(self) -> tuple[bytes | None, str | None]:
         """Get the id for the key and its label."""
         keyid = self.get_path_attribute_bytes("id")
-        label = self.get_path_attribute("object")
+        label = self.get_attribute_text(self.path_attributes, "object")
         if keyid is None and label is None:
             raise ValueError(
                 "Neither 'id' nor 'object' attributes were found in pkcs11 URI"
@@ -419,7 +448,9 @@ class Pkcs11URI:
         must match if given.
         """
         token = lib.getTokenInfo(slot_id)
-        if token_label is not None and token.label != f"{token_label:<32s}":
+        if token_label is not None and not _token_label_matches(
+            token.label, token_label
+        ):
             raise ValueError(
                 f"The token in slot {slot_id} is not called '{token_label}'"
             )
@@ -453,7 +484,7 @@ class Pkcs11URI:
 
         lib = PyKCS11.PyKCS11Lib().load(pkcs11dll_filename=module)
 
-        token_label = self.get_path_attribute("token")
+        token_label = self.get_attribute_text(self.path_attributes, "token")
 
         # If a slot-id is given, use it to open the session
         if slot_id >= 0:
@@ -464,7 +495,7 @@ class Pkcs11URI:
 
         for slot in lib.getSlotList():
             token = lib.getTokenInfo(slot)
-            if token.label == f"{token_label:<32s}":
+            if _token_label_matches(token.label, token_label):
                 session = lib.openSession(slot)
                 if pin is not None:
                     session.login(pin)
