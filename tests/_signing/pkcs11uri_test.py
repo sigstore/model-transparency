@@ -243,6 +243,32 @@ class TestPkcs11URI:
             if input["format"]:
                 assert input["uri"] == uri.format()
 
+    def test_set_text_attribute_encodes_utf8(self) -> None:
+        uri = Pkcs11URI()
+        uri.set_path_attribute("token", "T\u00f6k\u20acn", pctencode=True)
+        uri.set_query_attribute("pin-value", "p\u00efn", pctencode=True)
+
+        expected = "pkcs11:token=T%C3%B6k%E2%82%ACn?pin-value=p%C3%AFn"
+        assert uri.format() == expected
+
+        parsed = Pkcs11URI()
+        parsed.parse(expected)
+        assert parsed.path_attributes == uri.path_attributes
+        assert parsed.query_attributes == uri.query_attributes
+
+    def test_add_unencoded_attribute_keeps_bytes(self) -> None:
+        uri = Pkcs11URI()
+        uri.add_path_attribute_unencoded("id", b"\xff\x00\x01")
+        uri.add_path_attribute_unencoded("token", "T\u00f6k".encode())
+        uri.add_query_attribute_unencoded("pin-value", b"p\xc3\xafn")
+
+        assert uri.get_path_attribute_bytes("id") == b"\xff\x00\x01"
+        assert uri.get_path_attribute_bytes("token") == b"T\xc3\xb6k"
+        assert uri.get_query_attribute_bytes("pin-value") == b"p\xc3\xafn"
+        assert uri.format() == (
+            "pkcs11:id=%FF%00%01;token=T%C3%B6k?pin-value=p%C3%AFn"
+        )
+
     def test_get_module(self) -> None:
         uri = Pkcs11URI()
         uri.set_module_directories(MODULE_PATHS)
