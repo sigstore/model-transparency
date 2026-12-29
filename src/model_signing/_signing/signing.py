@@ -37,6 +37,7 @@ https://docs.sigstore.dev/about/bundle/.
 """
 
 import abc
+from collections.abc import Iterable
 import json
 import pathlib
 from typing import Any, Self
@@ -62,6 +63,50 @@ _PREDICATE_TYPE: str = "https://model_signing/signature/v1.0"
 
 # The expected model signature predicate type for v0.2 (compat)
 _PREDICATE_TYPE_COMPAT: str = "https://model_signing/Digests/v0.1"
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Builds a JSON object, for `json.loads`, refusing repeated keys.
+
+    By default the last value wins, but other parsers can keep the first one, so
+    two verifiers could read different content from the same signed payload.
+
+    Args:
+        pairs: The key-value pairs of the object, in order.
+
+    Returns:
+        The object, as a dictionary.
+
+    Raises:
+        ValueError: A key is present more than once.
+    """
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate key in the signed payload: {key!r}")
+        result[key] = value
+    return result
+
+
+def _check_unique_items(items: Iterable[manifest.ManifestItem]) -> None:
+    """Checks that no two items read from a payload share the same key.
+
+    A manifest keeps a single digest for each key, so all but the last of the
+    digests that were signed for a name would never be compared to the model.
+
+    Args:
+        items: The items, as listed in the payload.
+
+    Raises:
+        ValueError: Two items have the same key.
+    """
+    seen = set()
+    for item in items:
+        if item.key in seen:
+            raise ValueError(
+                f"Duplicate resource in the signed payload: {item.key}"
+            )
+        seen.add(item.key)
 
 
 def dsse_payload_to_manifest(dsse_payload: dict[str, Any]) -> manifest.Manifest:
@@ -120,6 +165,7 @@ def dsse_payload_to_manifest(dsse_payload: dict[str, Any]) -> manifest.Manifest:
             f"but the included resources hash to {obtained_digest}"
         )
 
+    _check_unique_items(items)
     return manifest.Manifest(model_name, items, serialization)
 
 
@@ -159,6 +205,7 @@ def dsse_payload_to_manifest_compat(
         digest = hashing.Digest(algorithm, bytes.fromhex(digest_value))
         items.append(serialization.new_item(name, digest))
 
+    _check_unique_items(items)
     # There is no verification that the manifest is missing items at this point.
     return manifest.Manifest(model_name, items, serialization)
 
@@ -380,7 +427,7 @@ class Verifier(metaclass=abc.ABCMeta):
                 f"but got {payload_type}"
             )
 
-        payload = json.loads(payload)
+        payload = json.loads(payload, object_pairs_hook=_reject_duplicate_keys)
 
         if payload["_type"] != _IN_TOTO_STATEMENT_TYPE:
             raise ValueError(
