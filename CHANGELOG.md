@@ -18,6 +18,7 @@ All versions prior to 1.0.0 are untracked.
 
 ### Changed
 - Standardized CLI flags to use hyphens (e.g., `--trust-config` instead of `--trust_config`). Underscore variants are still accepted for backwards compatibility via token normalization.
+- Migrated certificate chain verification in `sign_certificate.py` from `pyOpenSSL` to `cryptography.x509.verification`, removed the direct `pyOpenSSL` dependency, and set the minimum `cryptography` version to `>=45.0.0`. ([#751](https://github.com/sigstore/model-transparency/issues/751))
 
 ### Deprecated
 - Deprecated `--allow-symlinks` on `sign` subcommands and signing with `allow_symlinks=True` through the Python API. A deprecation warning is produced and support for signing with symlinks will be removed in a future release. Verification of existing bundles that recorded `allow_symlinks: true` is unchanged. ([#666](https://github.com/sigstore/model-transparency/issues/666))

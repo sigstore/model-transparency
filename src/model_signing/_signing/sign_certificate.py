@@ -27,7 +27,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509 import oid
-from OpenSSL import crypto
+from cryptography.x509 import verification
 from sigstore_models.bundle import v1 as bundle_pb
 from sigstore_models.common import v1 as common_pb
 from typing_extensions import override
@@ -37,6 +37,33 @@ from model_signing._signing import sign_sigstore_pb as sigstore_pb
 
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_ca_key_usage(
+    policy: verification.Policy,
+    cert: x509.Certificate,
+    ext: x509.KeyUsage | None,
+) -> None:
+    """Ensure CA certificates declaring KeyUsage assert keyCertSign."""
+    del policy, cert  # Unused.
+    if ext is not None and not ext.key_cert_sign:
+        raise ValueError("CA KeyUsage extension must assert keyCertSign")
+
+
+# Preserve compatibility with existing model-signing PKIs and legacy test
+# certificates (which may omit Web PKI extensions such as SAN or CA KeyUsage,
+# or set BasicConstraints(ca=True) on legacy leaf certs). Leaf KeyUsage,
+# ExtendedKeyUsage, and SAN identity constraints are enforced explicitly below.
+_CA_EXTENSION_POLICY = (
+    verification.ExtensionPolicy.permit_all()
+    .require_present(
+        x509.BasicConstraints, verification.Criticality.AGNOSTIC, None
+    )
+    .may_be_present(
+        x509.KeyUsage, verification.Criticality.AGNOSTIC, _validate_ca_key_usage
+    )
+)
+_EE_EXTENSION_POLICY = verification.ExtensionPolicy.permit_all()
 
 
 class Signer(ec_key.Signer):
@@ -243,37 +270,33 @@ class Verifier(sigstore_pb.Verifier):
         with certificates that have since expired.
         """
 
-        def _to_openssl_certificate(certificate_bytes, log_fingerprints):
+        def _load_certificate(certificate_bytes: bytes) -> x509.Certificate:
             cert = x509.load_der_x509_certificate(certificate_bytes)
-            if log_fingerprints:
+            if self._log_fingerprints:
                 _log_certificate_fingerprint("verify", cert, hashes.SHA256())
-            return crypto.X509.from_cryptography(cert)
+            return cert
 
         signing_chain = verification_material.x509_certificate_chain
-        signing_certificate = x509.load_der_x509_certificate(
+        untrusted_intermediates = [
+            _load_certificate(certificate.raw_bytes)
+            for certificate in signing_chain.certificates[1:]
+        ]
+        signing_certificate = _load_certificate(
             signing_chain.certificates[0].raw_bytes
         )
 
-        store = crypto.X509Store()
-        for certificate in self._trusted_certificates:
-            store.add_cert(crypto.X509.from_cryptography(certificate))
-        if verification_time is not None:
-            store.set_time(verification_time)
-
-        trust_chain_ssl = [
-            _to_openssl_certificate(
-                certificate.raw_bytes, self._log_fingerprints
+        builder = (
+            verification.PolicyBuilder()
+            .store(verification.Store(self._trusted_certificates))
+            .extension_policies(
+                ca_policy=_CA_EXTENSION_POLICY, ee_policy=_EE_EXTENSION_POLICY
             )
-            for certificate in signing_chain.certificates[1:]
-        ]
-        signing_certificate_ssl = _to_openssl_certificate(
-            signing_chain.certificates[0].raw_bytes, self._log_fingerprints
         )
+        if verification_time is not None:
+            builder = builder.time(verification_time)
 
-        store_context = crypto.X509StoreContext(
-            store, signing_certificate_ssl, trust_chain_ssl
-        )
-        store_context.verify_certificate()
+        verifier = builder.build_client_verifier()
+        verifier.verify(signing_certificate, untrusted_intermediates)
 
         extensions = signing_certificate.extensions
         can_use_for_signing = False
