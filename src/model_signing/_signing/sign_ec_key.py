@@ -89,7 +89,7 @@ class Signer(sigstore_pb.Signer):
     def __init__(
         self,
         private_key_path: pathlib.Path,
-        password: str | None = None,
+        password: str | bytes | None = None,
         tsa_url: str | None = None,
     ):
         """Initializes the signer with the private key and optional password.

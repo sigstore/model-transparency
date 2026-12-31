@@ -15,6 +15,7 @@ All versions prior to 1.0.0 are untracked.
 - Added `model_signing.signing.Config.sign_to_bytes()` (and a module-level `model_signing.signing.sign_to_bytes()` helper) that return the Sigstore bundle in memory as bytes instead of writing it to disk. This supports serverless and pipeline callers that need to stream or store the signature without filesystem access. ([#582](https://github.com/sigstore/model-transparency/issues/582))
 - Added RFC 3161 timestamp support for PKI signing and verification through
   `--tsa-url`, `--trust-config`, and `--require-timestamp`.
+- Added `--password-file` and the `MODEL_SIGNING_KEY_PASSWORD` environment variable to `model_signing sign key`, so the password of an encrypted private key no longer has to be passed on the command line, where other users of the machine can read it and shells record it in their history. `--password` still works but now prints a warning, and the CLI passes the password to `cryptography` as bytes, so it no longer fails with `Cannot convert "<class 'str'>" instance to a buffer`.
 
 ### Changed
 - Standardized CLI flags to use hyphens (e.g., `--trust-config` instead of `--trust_config`). Underscore variants are still accepted for backwards compatibility via token normalization.

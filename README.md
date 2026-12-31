@@ -165,6 +165,18 @@ And then we use the private key to sign.
 [...]$ model_signing sign key bert-base-uncased --private-key key.priv
 ```
 
+If the private key is encrypted, give its password in a file or in the
+`MODEL_SIGNING_KEY_PASSWORD` environment variable:
+
+```bash
+[...]$ model_signing sign key bert-base-uncased --private-key key.priv \
+       --password-file key.password
+```
+
+The `--password` option also works, but other users of the machine can read
+command-line arguments (for example with `ps`), and shells keep them in their
+history.
+
 #### Timestamp Authority Support
 
 PKI signing methods support RFC 3161 timestamps via `--tsa-url`:

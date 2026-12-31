@@ -17,6 +17,7 @@
 from collections.abc import Iterable, Sequence
 import contextlib
 import logging
+import os
 import pathlib
 import sys
 
@@ -198,6 +199,58 @@ _require_timestamp_option = click.option(
     is_flag=True,
     help="Reject signatures that do not contain a verified RFC 3161 timestamp.",
 )
+
+
+# Environment variable that holds the password of an encrypted private key.
+_KEY_PASSWORD_ENV_VAR = "MODEL_SIGNING_KEY_PASSWORD"
+
+
+def _resolve_key_password(
+    password: str | None, password_file: pathlib.Path | None
+) -> bytes | None:
+    """Returns the private key password from the first source that sets it.
+
+    The password can come from `--password`, `--password-file` or the
+    `MODEL_SIGNING_KEY_PASSWORD` environment variable. A password given on the
+    command line can be read by other users of the machine (for example with
+    `ps`) and is kept in shell history, so the other two sources are preferred.
+
+    Args:
+        password: Value of `--password`, if given.
+        password_file: Value of `--password-file`, if given.
+
+    Returns:
+        The password as bytes, as `cryptography` expects it, or `None` if no
+        source sets it.
+
+    Raises:
+        ValueError: Both `--password` and `--password-file` are given.
+    """
+    if password is not None and password_file is not None:
+        raise ValueError(
+            "Use only one of --password and --password-file, not both"
+        )
+    if password_file is not None:
+        content = password_file.read_bytes()
+        # Files written by `echo` or an editor end with a newline that is not
+        # part of the password.
+        if content.endswith(b"\r\n"):
+            content = content[:-2]
+        elif content.endswith(b"\n"):
+            content = content[:-1]
+        return content
+    if password is not None:
+        click.echo(
+            "Warning: a password passed with --password can be read by other"
+            " users of this machine. Use --password-file or the"
+            f" {_KEY_PASSWORD_ENV_VAR} environment variable instead.",
+            err=True,
+        )
+        return password.encode("utf-8")
+    env_password = os.environ.get(_KEY_PASSWORD_ENV_VAR)
+    if env_password is not None:
+        return env_password.encode("utf-8")
+    return None
 
 
 def _resolve_ignore_paths(
@@ -517,7 +570,20 @@ def _sign_sigstore(
     "--password",
     type=str,
     metavar="PASSWORD",
-    help="Password for the key encryption, if any",
+    help=(
+        "Password for the key encryption, if any. Other local users can read"
+        " command-line arguments, so prefer `--password-file` or the"
+        f" `{_KEY_PASSWORD_ENV_VAR}` environment variable."
+    ),
+)
+@click.option(
+    "--password-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=pathlib.Path),
+    metavar="PASSWORD_FILE",
+    help=(
+        "Read the password for the key encryption from this file. One trailing"
+        " newline is removed."
+    ),
 )
 def _sign_private_key(
     model_path: pathlib.Path,
@@ -527,6 +593,7 @@ def _sign_private_key(
     signature: pathlib.Path,
     private_key: pathlib.Path,
     password: str | None = None,
+    password_file: pathlib.Path | None = None,
     tsa_url: str | None = None,
 ) -> None:
     """Sign using a private key (paired with a public one).
@@ -538,17 +605,22 @@ def _sign_private_key(
     Traditionally, signing could be achieved by using a public/private key pair.
     Pass the signing key using `--private_key`.
 
+    If the private key is encrypted, pass its password with `--password-file`
+    or the `MODEL_SIGNING_KEY_PASSWORD` environment variable. `--password` also
+    works, but exposes the password to other users of the machine.
+
     Note that this method does not provide a way to tie to the identity of the
     signer, outside of pairing the keys. Also note that we don't offer key
     management protocols.
     """
     _warn_deprecated_sign_allow_symlinks(allow_symlinks)
     try:
+        key_password = _resolve_key_password(password, password_file)
         ignored = _resolve_ignore_paths(
             model_path, list(ignore_paths) + [signature]
         )
         model_signing.signing.Config().use_elliptic_key_signer(
-            private_key=private_key, password=password, tsa_url=tsa_url
+            private_key=private_key, password=key_password, tsa_url=tsa_url
         ).set_hashing_config(
             model_signing.hashing.Config()
             .set_ignored_paths(paths=ignored, ignore_git_paths=ignore_git_paths)

@@ -241,7 +241,7 @@ class Config:
         self,
         *,
         private_key: hashing.PathLike,
-        password: str | None = None,
+        password: str | bytes | None = None,
         tsa_url: str | None = None,
     ) -> Self:
         """Configures the signing to be performed using elliptic curve keys.
