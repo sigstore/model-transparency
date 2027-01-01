@@ -40,7 +40,7 @@ The API defined here is stable and backwards compatible.
 from collections.abc import Iterable
 import copy
 import pathlib
-from typing import Self
+from typing import Any, Self
 
 from model_signing import hashing
 from model_signing import manifest
@@ -199,6 +199,23 @@ class Config:
             # config so they do not mutate the caller's config or accumulate
             # into later verify() calls on a reused instance.
             hashing_config = copy.deepcopy(self._hashing_config)
+            # Every verify subcommand passes a config with the default
+            # serialization (files, SHA256), so a model signed with another
+            # method, hash type or shard size could never verify from the CLI
+            # (issue #714). A different serialization can never produce the
+            # signed manifest, so use the recorded one and keep the caller's
+            # ignored paths.
+            if not self._matches_serialization(
+                hashing_config, expected_manifest.serialization_type
+            ):
+                # The serializer skips its own ignore_paths too (issue #710),
+                # so carry them over before replacing it.
+                hashing_config.add_ignored_paths(
+                    model_path=model_path,
+                    paths=hashing_config._serializer._ignore_paths,
+                )
+                guessed_config = self._guess_hashing_config(expected_manifest)
+                hashing_config._serializer = guessed_config._serializer
         else:
             hashing_config = self._guess_hashing_config(expected_manifest)
         # OMS v1.0 6.1.1: "The verifier MUST apply the same allow_symlinks
@@ -279,7 +296,10 @@ class Config:
 
         After calling this method, the automatic guessing of the hashing
         configuration used during signing is no longer possible from within one
-        instance of this class.
+        instance of this class. If the serialization method, hash type or shard
+        size differs from the one recorded in the signature, verification uses
+        the recorded one instead, since a different one can never match. The
+        ignored paths of this configuration are kept.
 
         Args:
             hashing_config: The new hashing configuration.
@@ -301,6 +321,17 @@ class Config:
         """
         self._ignore_unsigned_files = ignore_unsigned_files
         return self
+
+    def _matches_serialization(
+        self, hashing_config: hashing.Config, recorded: dict[str, Any]
+    ) -> bool:
+        """Checks if a hashing config serializes like a recorded manifest."""
+        serializer = hashing_config._serializer
+        current = serializer._serialization_description.serialization_parameters
+        return all(
+            current.get(key) == recorded.get(key)
+            for key in ("method", "hash_type", "shard_size")
+        )
 
     def _guess_hashing_config(
         self, source_manifest: manifest.Manifest
