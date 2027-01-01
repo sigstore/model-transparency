@@ -29,6 +29,8 @@ import time
 import urllib.request
 import warnings
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 import pytest
 import rfc3161_client
 
@@ -419,6 +421,40 @@ class TestKeySigning:
         # reported rather than silently skipped using A's ignore paths.
         with pytest.raises(ValueError, match="Extra files"):
             config.verify(model_b, sig_b)
+
+    @pytest.mark.parametrize(
+        "password", ["secret", b"secret"], ids=["str", "bytes"]
+    )
+    def test_sign_with_encrypted_key(self, tmp_path, password):
+        key = ec.generate_private_key(ec.SECP256R1())
+        private_key = tmp_path / "key.pem"
+        private_key.write_bytes(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(b"secret"),
+            )
+        )
+        public_key = tmp_path / "key.pub"
+        public_key.write_bytes(
+            key.public_key().public_bytes(
+                serialization.Encoding.PEM,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+        )
+        model_path = tmp_path / "model"
+        model_path.mkdir()
+        (model_path / "weights").write_bytes(b"weights")
+        signature = tmp_path / "model.sig"
+
+        # The CLI passes --password as a str.
+        signing.Config().use_elliptic_key_signer(
+            private_key=private_key, password=password
+        ).sign(model_path, signature)
+
+        verifying.Config().use_elliptic_key_verifier(
+            public_key=public_key
+        ).verify(model_path, signature)
 
     def test_sharded_signature_covers_empty_files(self, base_path, tmp_path):
         os.chdir(base_path)
