@@ -209,11 +209,15 @@ def _name(common_name):
     return x509.Name([x509.NameAttribute(oid.NameOID.COMMON_NAME, common_name)])
 
 
-def _mint(extended_key_usages):
+def _mint(
+    extended_key_usages, *, digital_signature=True, content_commitment=False
+):
     """Mints a private root and a leaf carrying the given extended key usages.
 
-    The leaf always sets the digitalSignature key usage bit. Passing `None` for
-    the extended key usages omits the ExtendedKeyUsage extension entirely.
+    The leaf sets the digitalSignature and contentCommitment key usage bits as
+    requested (by default only digitalSignature), and keyAgreement when neither
+    is set. Passing `None` for the extended key usages omits the
+    ExtendedKeyUsage extension entirely.
 
     Returns:
         A tuple of the root certificate and the leaf certificate.
@@ -248,11 +252,11 @@ def _mint(extended_key_usages):
         )
         .add_extension(
             x509.KeyUsage(
-                digital_signature=True,
-                content_commitment=False,
+                digital_signature=digital_signature,
+                content_commitment=content_commitment,
                 key_encipherment=False,
                 data_encipherment=False,
-                key_agreement=False,
+                key_agreement=not (digital_signature or content_commitment),
                 key_cert_sign=False,
                 crl_sign=False,
                 encipher_only=False,
@@ -304,6 +308,30 @@ class TestCertificateExtendedKeyUsage:
 
     def test_accepts_missing_eku(self, tmp_path):
         root, leaf = _mint(None)
+        verifier = _verifier(root, tmp_path)
+        public_key = verifier._verify_certificates(_material(leaf))
+        assert isinstance(public_key, ec.EllipticCurvePublicKey)
+
+
+class TestCertificateKeyUsage:
+    def test_rejects_key_usage_without_signing_with_code_signing_eku(
+        self, tmp_path
+    ):
+        # A key usage that does not allow signatures (here key agreement only)
+        # restricts the key even when the extended key usage is code signing.
+        root, leaf = _mint(
+            [oid.ExtendedKeyUsageOID.CODE_SIGNING], digital_signature=False
+        )
+        verifier = _verifier(root, tmp_path)
+        with pytest.raises(ValueError, match="cannot be used for signing"):
+            verifier._verify_certificates(_material(leaf))
+
+    def test_accepts_content_commitment_with_code_signing_eku(self, tmp_path):
+        root, leaf = _mint(
+            [oid.ExtendedKeyUsageOID.CODE_SIGNING],
+            digital_signature=False,
+            content_commitment=True,
+        )
         verifier = _verifier(root, tmp_path)
         public_key = verifier._verify_certificates(_material(leaf))
         assert isinstance(public_key, ec.EllipticCurvePublicKey)
