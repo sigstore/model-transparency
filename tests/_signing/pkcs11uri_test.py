@@ -118,6 +118,10 @@ class TestPkcs11URI:
 
         for entry in [
             ("slot-id", "foo", "slot-id must be a number"),
+            ("slot-id", "1x", "slot-id must be a number"),
+            ("slot-id", "x1", "slot-id must be a number"),
+            ("slot-id", "-1", "slot-id must be a number"),
+            ("slot-id", "", "slot-id must be a number"),
             (
                 "library-version",
                 "foo",
@@ -134,6 +138,21 @@ class TestPkcs11URI:
             with pytest.raises(ValueError, match=entry[2]):
                 uri.validate()
             uri.remove_path_attribute(entry[0])
+
+    def test_parse_rejects_non_numeric_slot_id(self) -> None:
+        uri = Pkcs11URI()
+        with pytest.raises(ValueError, match="slot-id must be a number: 1x"):
+            uri.parse("pkcs11:slot-id=1x;object=key")
+
+    def test_unsupported_pin_source_scheme(self) -> None:
+        uri = Pkcs11URI()
+        uri.parse("pkcs11:object=key?pin-source=https://example.com/pin")
+        with pytest.raises(
+            ValueError,
+            match="PIN URI scheme https is not supported: "
+            "https://example.com/pin$",
+        ):
+            uri.get_pin()
 
     def test_good_input(self) -> None:
         uri = Pkcs11URI()
